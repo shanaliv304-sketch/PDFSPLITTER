@@ -294,9 +294,9 @@
       return count;
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback
+    // Engine 2: 300 DPI High-Precision OCR Fallback (Row-Aware for Net Amount (Rs.))
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
-      const scale = 3.0; // 300 DPI for small table text
+      const scale = 3.0;
       const viewport = pdfJsPage.getViewport({ scale });
       const offCanvas = document.createElement('canvas');
       offCanvas.width = viewport.width;
@@ -316,16 +316,21 @@
 
       for (let i = 0; i < allWords.length; i++) {
         const w = allWords[i];
-        if (!/amount/i.test(w.text)) continue;
-
-        const prevWord = i > 0 ? allWords[i - 1] : null;
-        const isNet = prevWord && /net/i.test(prevWord.text) && Math.abs(prevWord.bbox.y0 - w.bbox.y0) < 20;
-
-        if (isNet && !newNetAmount) continue;
-        if (!isNet && !newAmount) continue;
+        if (!/amount|am0unt|arnount/i.test(w.text)) continue;
 
         const labelCenterY = (w.bbox.y0 + w.bbox.y1) / 2;
         const labelH = Math.max(w.bbox.y1 - w.bbox.y0, 12);
+
+        // Check entire horizontal row near this word for "Net" or "(Rs"
+        const rowWords = allWords.filter(cand => {
+          const cy = (cand.bbox.y0 + cand.bbox.y1) / 2;
+          return Math.abs(cy - labelCenterY) <= labelH * 0.9 && Math.abs(cand.bbox.x0 - w.bbox.x0) < viewport.width * 0.25;
+        });
+        const rowText = rowWords.map(rw => rw.text).join(' ');
+        const isNet = /net|\(rs|rs\./i.test(rowText);
+
+        if (isNet && !newNetAmount) continue;
+        if (!isNet && !newAmount) continue;
 
         // Find the closest numeric word on the SAME horizontal row to the right
         let valWord = null;
@@ -353,7 +358,6 @@
         const newVal = isNet ? newNetAmount : newAmount;
         const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 6;
 
-        // Tight white mask so table borders stay untouched
         page.drawRectangle({
           x: pdfX - 1,
           y: pdfYBottom - 1,
@@ -362,7 +366,6 @@
           color: rgb(1, 1, 1),
         });
 
-        // Draw new value aligned to original baseline
         page.drawText(newVal, {
           x: pdfX,
           y: pdfYBottom + 0.5,
