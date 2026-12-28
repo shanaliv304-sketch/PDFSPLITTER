@@ -294,9 +294,9 @@
       return count;
     }
 
-    // Engine 2: OCR Fallback for Image/Vector PDFs (Row-Aligned)
+    // Engine 2: 300 DPI High-Precision OCR Fallback
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
-      const scale = 2.0;
+      const scale = 3.0; // 300 DPI for small table text
       const viewport = pdfJsPage.getViewport({ scale });
       const offCanvas = document.createElement('canvas');
       offCanvas.width = viewport.width;
@@ -304,9 +304,13 @@
       await pdfJsPage.render({ canvasContext: offCanvas.getContext('2d'), viewport }).promise;
 
       const { data } = await Tesseract.recognize(offCanvas, 'eng');
-      const { width: pdfW, height: pdfH } = page.getSize();
-      const allWords = data.words || [];
+      const cropBox = page.getCropBox();
+      const pdfX0 = cropBox.x || 0;
+      const pdfY0 = cropBox.y || 0;
+      const pdfW = cropBox.width;
+      const pdfH = cropBox.height;
 
+      const allWords = data.words || [];
       let amtCount = 0;
       let netAmtCount = 0;
 
@@ -314,15 +318,14 @@
         const w = allWords[i];
         if (!/amount/i.test(w.text)) continue;
 
-        // Check previous word to see if this is "Net Amount"
         const prevWord = i > 0 ? allWords[i - 1] : null;
-        const isNet = prevWord && /net/i.test(prevWord.text) && Math.abs(prevWord.bbox.y0 - w.bbox.y0) < 15;
+        const isNet = prevWord && /net/i.test(prevWord.text) && Math.abs(prevWord.bbox.y0 - w.bbox.y0) < 20;
 
         if (isNet && !newNetAmount) continue;
         if (!isNet && !newAmount) continue;
 
         const labelCenterY = (w.bbox.y0 + w.bbox.y1) / 2;
-        const labelH = Math.max(w.bbox.y1 - w.bbox.y0, 10);
+        const labelH = Math.max(w.bbox.y1 - w.bbox.y0, 12);
 
         // Find the closest numeric word on the SAME horizontal row to the right
         let valWord = null;
@@ -331,7 +334,7 @@
         for (const cand of allWords) {
           if (cand.bbox.x0 <= w.bbox.x1) continue;
           const candCenterY = (cand.bbox.y0 + cand.bbox.y1) / 2;
-          if (Math.abs(candCenterY - labelCenterY) <= labelH * 0.85 && /\d/.test(cand.text)) {
+          if (Math.abs(candCenterY - labelCenterY) <= labelH * 0.9 && /\d/.test(cand.text)) {
             const dx = cand.bbox.x0 - w.bbox.x1;
             if (dx < minDx && dx < viewport.width * 0.35) {
               minDx = dx;
@@ -343,26 +346,26 @@
         if (!valWord) continue;
 
         const bbox = valWord.bbox;
-        const pdfX = (bbox.x0 / viewport.width) * pdfW;
-        const pdfYBottom = pdfH - ((bbox.y1 / viewport.height) * pdfH);
+        const pdfX = pdfX0 + (bbox.x0 / viewport.width) * pdfW;
+        const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
         const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
-        const fontSize = Math.min(Math.max(boxH * 0.9, 7.5), 10.5);
+        const fontSize = Math.min(Math.max(boxH * 0.95, 7.5), 10);
         const newVal = isNet ? newNetAmount : newAmount;
         const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 6;
 
         // Tight white mask so table borders stay untouched
         page.drawRectangle({
           x: pdfX - 1,
-          y: pdfYBottom - 1.5,
+          y: pdfYBottom - 1,
           width: boxW,
-          height: boxH + 3,
+          height: boxH + 2,
           color: rgb(1, 1, 1),
         });
 
         // Draw new value aligned to original baseline
         page.drawText(newVal, {
           x: pdfX,
-          y: pdfYBottom,
+          y: pdfYBottom + 0.5,
           size: fontSize,
           font: fontRegular,
           color: rgb(0, 0, 0),
@@ -427,7 +430,7 @@
               let pageNet = newNetAmount ? replaceViaTextLayer(textContent.items, page, true, newNetAmount, fontRegular, fontBold, rgb) : 0;
 
               if ((newAmount && pageAmt === 0) || (newNetAmount && pageNet === 0)) {
-                document.getElementById('statusText').textContent = 'Scanning image/vector PDF (OCR)...';
+                document.getElementById('statusText').textContent = 'Scanning at 300 DPI...';
                 const ocrRes = await replaceViaOCR(
                   pdfJsPage,
                   page,
