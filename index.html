@@ -346,7 +346,7 @@
       const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
       const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
       const fontSize = Math.min(Math.max(boxH * 0.95, 7.5), 10);
-      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 6;
+      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 8;
 
       page.drawRectangle({
         x: pdfX - 1,
@@ -437,24 +437,46 @@
       if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
           const amtY = amtBox.y0;
-          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.12);
+          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.14);
           if (alreadyReplacedHere) continue;
 
           const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
-          const colNumbers = allWords
+          const rawColNumbers = allWords
             .filter(cand => {
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
               return /\d/.test(cand.text) &&
                      Math.abs(cx - amtCenterX) < viewport.width * 0.08 &&
                      cand.bbox.y0 > amtY + 15 &&
-                     cand.bbox.y0 < amtY + viewport.height * 0.12;
+                     cand.bbox.y0 < amtY + viewport.height * 0.14;
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
-          if (colNumbers.length >= 2) {
-            const netBox = colNumbers[1].bbox;
-            drawOcrReplacement(netBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
-            replacedNetYs.push(netBox.y0);
+          // Group numbers by row (in case decimals are split into separate words)
+          const rowGroups = [];
+          for (const num of rawColNumbers) {
+            const last = rowGroups[rowGroups.length - 1];
+            if (last && Math.abs(last.bbox.y0 - num.bbox.y0) < 12) {
+              last.bbox = {
+                x0: Math.min(last.bbox.x0, num.bbox.x0),
+                y0: Math.min(last.bbox.y0, num.bbox.y0),
+                x1: Math.max(last.bbox.x1, num.bbox.x1),
+                y1: Math.max(last.bbox.y1, num.bbox.y1),
+              };
+            } else {
+              rowGroups.push({ bbox: { ...num.bbox } });
+            }
+          }
+
+          let targetBox = null;
+          if (rowGroups.length >= 2) {
+            targetBox = rowGroups[1].bbox;
+          } else if (rowGroups.length === 1 && (rowGroups[0].bbox.y0 - amtY) > 35) {
+            targetBox = rowGroups[0].bbox;
+          }
+
+          if (targetBox) {
+            drawOcrReplacement(targetBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+            replacedNetYs.push(targetBox.y0);
             netAmtCount++;
           }
         }
@@ -514,13 +536,13 @@
               let pageAmt = newAmount ? replaceViaTextLayer(textContent.items, page, false, newAmount, fontRegular, fontBold, rgb) : 0;
               let pageNet = newNetAmount ? replaceViaTextLayer(textContent.items, page, true, newNetAmount, fontRegular, fontBold, rgb) : 0;
 
-              if ((newAmount && pageAmt === 0) || (newNetAmount && pageNet === 0)) {
+              if ((newAmount && pageAmt < 2) || (newNetAmount && pageNet < 2)) {
                 document.getElementById('statusText').textContent = 'Scanning at 300 DPI...';
                 const ocrRes = await replaceViaOCR(
                   pdfJsPage,
                   page,
-                  pageAmt === 0 ? newAmount : '',
-                  pageNet === 0 ? newNetAmount : '',
+                  pageAmt < 2 ? newAmount : '',
+                  pageNet < 2 ? newNetAmount : '',
                   fontRegular,
                   rgb
                 );
