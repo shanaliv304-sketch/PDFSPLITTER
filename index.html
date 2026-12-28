@@ -294,7 +294,32 @@
       return count;
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback (Row-Aware for Net Amount (Rs.))
+    // Helper to draw replacement at OCR bbox
+    function drawOcrReplacement(bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newVal, fontRegular, rgb) {
+      const pdfX = pdfX0 + (bbox.x0 / viewport.width) * pdfW;
+      const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
+      const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
+      const fontSize = Math.min(Math.max(boxH * 0.95, 7.5), 10);
+      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 6;
+
+      page.drawRectangle({
+        x: pdfX - 1,
+        y: pdfYBottom - 1,
+        width: boxW,
+        height: boxH + 2,
+        color: rgb(1, 1, 1),
+      });
+
+      page.drawText(newVal, {
+        x: pdfX,
+        y: pdfYBottom + 0.5,
+        size: fontSize,
+        font: fontRegular,
+        color: rgb(0, 0, 0),
+      });
+    }
+
+    // Engine 2: 300 DPI High-Precision OCR Fallback (Direct + 3-Row Positional Fallback)
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
       const scale = 3.0;
       const viewport = pdfJsPage.getViewport({ scale });
@@ -313,29 +338,28 @@
       const allWords = data.words || [];
       let amtCount = 0;
       let netAmtCount = 0;
+      const amountValueBboxes = [];
 
+      // Pass 1: Find Amount and Net Amount via text
       for (let i = 0; i < allWords.length; i++) {
         const w = allWords[i];
-        if (!/amount|am0unt|arnount/i.test(w.text)) continue;
+        const isAmtWord = /amount|am0unt|arnount/i.test(w.text);
+        const isNetWord = /\(rs|rs\.\)/i.test(w.text);
+        if (!isAmtWord && !isNetWord) continue;
 
         const labelCenterY = (w.bbox.y0 + w.bbox.y1) / 2;
         const labelH = Math.max(w.bbox.y1 - w.bbox.y0, 12);
 
-        // Check entire horizontal row near this word for "Net" or "(Rs"
         const rowWords = allWords.filter(cand => {
           const cy = (cand.bbox.y0 + cand.bbox.y1) / 2;
           return Math.abs(cy - labelCenterY) <= labelH * 0.9 && Math.abs(cand.bbox.x0 - w.bbox.x0) < viewport.width * 0.25;
         });
         const rowText = rowWords.map(rw => rw.text).join(' ');
-        const isNet = /net|\(rs|rs\./i.test(rowText);
+        const isNet = isNetWord || /net|\(rs|rs\./i.test(rowText);
 
-        if (isNet && !newNetAmount) continue;
-        if (!isNet && !newAmount) continue;
-
-        // Find the closest numeric word on the SAME horizontal row to the right
+        // Find numeric value to the right on the same row
         let valWord = null;
         let minDx = Infinity;
-
         for (const cand of allWords) {
           if (cand.bbox.x0 <= w.bbox.x1) continue;
           const candCenterY = (cand.bbox.y0 + cand.bbox.y1) / 2;
@@ -350,32 +374,42 @@
 
         if (!valWord) continue;
 
-        const bbox = valWord.bbox;
-        const pdfX = pdfX0 + (bbox.x0 / viewport.width) * pdfW;
-        const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
-        const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
-        const fontSize = Math.min(Math.max(boxH * 0.95, 7.5), 10);
-        const newVal = isNet ? newNetAmount : newAmount;
-        const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 6;
+        if (!isNet) {
+          amountValueBboxes.push(valWord.bbox);
+          if (newAmount) {
+            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newAmount, fontRegular, rgb);
+            amtCount++;
+          }
+        } else if (isNet && newNetAmount) {
+          drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+          netAmtCount++;
+        }
+      }
 
-        page.drawRectangle({
-          x: pdfX - 1,
-          y: pdfYBottom - 1,
-          width: boxW,
-          height: boxH + 2,
-          color: rgb(1, 1, 1),
-        });
+      // Pass 2: Positional Fallback for Net Amount (3 rows below Amount in the same column)
+      if (newNetAmount && netAmtCount === 0 && amountValueBboxes.length > 0) {
+        for (const amtBox of amountValueBboxes) {
+          const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
+          const amtY = amtBox.y0;
 
-        page.drawText(newVal, {
-          x: pdfX,
-          y: pdfYBottom + 0.5,
-          size: fontSize,
-          font: fontRegular,
-          color: rgb(0, 0, 0),
-        });
+          // Find numeric words in the same column below Amount
+          const colNumbers = allWords
+            .filter(cand => {
+              const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
+              return /\d/.test(cand.text) &&
+                     Math.abs(cx - amtCenterX) < viewport.width * 0.08 &&
+                     cand.bbox.y0 > amtY + 15 &&
+                     cand.bbox.y0 < amtY + viewport.height * 0.12;
+            })
+            .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
-        if (isNet) netAmtCount++;
-        else amtCount++;
+          // 1st below = PST:@16% (41.38), 2nd below = Net Amount (Rs.) (300.00)
+          if (colNumbers.length >= 2) {
+            const netBox = colNumbers[1].bbox;
+            drawOcrReplacement(netBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+            netAmtCount++;
+          }
+        }
       }
 
       return { amtCount, netAmtCount };
