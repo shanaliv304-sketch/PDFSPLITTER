@@ -365,7 +365,7 @@
       });
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback (Direct + 3-Row Positional Fallback)
+    // Engine 2: 300 DPI High-Precision OCR Fallback (Direct + Per-Section Positional Fallback)
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
       const scale = 3.0;
       const viewport = pdfJsPage.getViewport({ scale });
@@ -385,6 +385,7 @@
       let amtCount = 0;
       let netAmtCount = 0;
       const amountValueBboxes = [];
+      const replacedNetYs = [];
 
       // Pass 1: Find Amount and Net Amount via text
       for (let i = 0; i < allWords.length; i++) {
@@ -427,16 +428,19 @@
           }
         } else if (isNet && newNetAmount) {
           drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+          replacedNetYs.push(valWord.bbox.y0);
           netAmtCount++;
         }
       }
 
-      // Pass 2: Positional Fallback for Net Amount (3 rows below Amount in the same column)
-      if (newNetAmount && netAmtCount === 0 && amountValueBboxes.length > 0) {
+      // Pass 2: Per-Section Positional Fallback for any missed Net Amount (3 rows below Amount)
+      if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
-          const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
           const amtY = amtBox.y0;
+          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.12);
+          if (alreadyReplacedHere) continue;
 
+          const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
           const colNumbers = allWords
             .filter(cand => {
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
@@ -450,6 +454,7 @@
           if (colNumbers.length >= 2) {
             const netBox = colNumbers[1].bbox;
             drawOcrReplacement(netBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+            replacedNetYs.push(netBox.y0);
             netAmtCount++;
           }
         }
