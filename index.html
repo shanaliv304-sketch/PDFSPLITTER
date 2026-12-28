@@ -80,17 +80,17 @@
         <!-- Amount Edit Settings (Visible in Edit Amount & Full Slip mode) -->
         <div id="amountSettings" class="hidden space-y-3 pt-1">
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Old Amount (Jo PDF mein likhi hai)</label>
-            <input type="text" id="oldAmountInput" placeholder="e.g. 2,500.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Amount :</label>
+            <input type="text" id="amountInput" placeholder="e.g. 2,500.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">New Amount / Net Amount</label>
-            <input type="text" id="newAmountInput" placeholder="e.g. 1,800.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Net Amount (RS) :</label>
+            <input type="text" id="netAmountInput" placeholder="e.g. 1,800.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <button id="applyAmountBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 rounded-lg transition cursor-pointer">
-            Amount Replace Karein
+            Update Amounts & Preview
           </button>
-          <p class="text-[11px] text-slate-400">Tip: Bilkul wahi text likhein jo PDF mein Amount / Net Amount ke samne likha hai.</p>
+          <p class="text-[11px] text-slate-400">Jo field khali chhodenge wo original hi rahegi.</p>
         </div>
       </div>
 
@@ -219,6 +219,97 @@
       processPdf();
     }
 
+    // Helper: Find label and replace the value right next to it seamlessly
+    function replaceFieldByLabel(items, page, labelRegex, newValue, fontRegular, fontBold, rgb) {
+      if (!newValue) return;
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const text = (item.str || '').trim();
+        if (!labelRegex.test(text)) continue;
+
+        const labelX = item.transform[4];
+        const labelY = item.transform[5];
+        const labelFontSize = Math.hypot(item.transform[0], item.transform[1]) || 10;
+
+        // Case 1: Label and value are in the SAME text item (e.g., "Amount : 2500")
+        const colonIdx = item.str.indexOf(':');
+        if (colonIdx !== -1 && item.str.slice(colonIdx + 1).trim().length > 0) {
+          const prefix = item.str.slice(0, colonIdx + 1) + ' ';
+          const isBold = (item.fontName || '').toLowerCase().includes('bold');
+          const font = isBold ? fontBold : fontRegular;
+          const prefixWidth = font.widthOfTextAtSize(prefix, labelFontSize);
+          const valX = labelX + prefixWidth;
+          const maskWidth = Math.max(item.width - prefixWidth, font.widthOfTextAtSize(newValue, labelFontSize)) + 8;
+
+          page.drawRectangle({
+            x: valX - 1,
+            y: labelY - 2,
+            width: maskWidth,
+            height: labelFontSize + 4,
+            color: rgb(1, 1, 1),
+          });
+
+          page.drawText(newValue, {
+            x: valX,
+            y: labelY,
+            size: labelFontSize,
+            font: font,
+            color: rgb(0, 0, 0),
+          });
+          continue;
+        }
+
+        // Case 2: Value is in a SEPARATE text item on the same line (to the right of the label)
+        let targetItem = null;
+        let minDistance = Infinity;
+
+        for (let j = 0; j < items.length; j++) {
+          if (i === j) continue;
+          const candidate = items[j];
+          if (!candidate.str || !candidate.str.trim()) continue;
+
+          const candX = candidate.transform[4];
+          const candY = candidate.transform[5];
+
+          // Same horizontal line (within 4pt) and to the right of the label
+          if (Math.abs(candY - labelY) <= 4 && candX > labelX) {
+            const dist = candX - labelX;
+            if (dist < minDistance) {
+              minDistance = dist;
+              targetItem = candidate;
+            }
+          }
+        }
+
+        if (targetItem) {
+          const tx = targetItem.transform;
+          const x = tx[4];
+          const y = tx[5];
+          const fontSize = Math.hypot(tx[0], tx[1]) || labelFontSize;
+          const isBold = (targetItem.fontName || '').toLowerCase().includes('bold');
+          const font = isBold ? fontBold : fontRegular;
+          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize)) + 8;
+
+          page.drawRectangle({
+            x: x - 2,
+            y: y - 2,
+            width: boxWidth,
+            height: fontSize + 4,
+            color: rgb(1, 1, 1),
+          });
+
+          page.drawText(newValue, {
+            x: x,
+            y: y,
+            size: fontSize,
+            font: font,
+            color: rgb(0, 0, 0),
+          });
+        }
+      }
+    }
+
     async function processPdf() {
       errorBox.classList.add('hidden');
       document.getElementById('statusText').textContent = 'Processing...';
@@ -229,7 +320,6 @@
         const { PDFDocument, rgb, StandardFonts } = PDFLib;
 
         if (mode === 'first') {
-          // Crop Only 1st Slip
           const originalPdf = await PDFDocument.load(currentFileBuffer);
           const newPdf = await PDFDocument.create();
           const [copiedPage] = await newPdf.copyPages(originalPdf, [0]);
@@ -249,13 +339,13 @@
           document.getElementById('previewBadge').textContent = 'Slip #1 (Exact PDF)';
           document.getElementById('statusText').textContent = '1st Slip ready hai';
         } else {
-          // Edit Amount & Keep Full Slip
           const pdfDoc = await PDFDocument.load(currentFileBuffer);
-          const oldAmt = document.getElementById('oldAmountInput').value.trim();
-          const newAmt = document.getElementById('newAmountInput').value.trim();
+          const newAmount = document.getElementById('amountInput').value.trim();
+          const newNetAmount = document.getElementById('netAmountInput').value.trim();
 
-          if (oldAmt && newAmt) {
-            const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+          if (newAmount || newNetAmount) {
+            const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+            const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
             const pdfJsDoc = await pdfjsLib.getDocument({ data: currentFileBuffer.slice(0) }).promise;
             const pages = pdfDoc.getPages();
 
@@ -264,32 +354,30 @@
               const textContent = await pdfJsPage.getTextContent();
               const page = pages[p];
 
-              for (const item of textContent.items) {
-                if (item.str && item.str.includes(oldAmt)) {
-                  const tx = item.transform;
-                  const x = tx[4];
-                  const y = tx[5];
-                  const fontSize = Math.hypot(tx[0], tx[1]) || 10;
-                  const boxWidth = Math.max(item.width, font.widthOfTextAtSize(newAmt, fontSize)) + 6;
+              // Replace "Amount :" (excluding "Net Amount")
+              if (newAmount) {
+                replaceFieldByLabel(
+                  textContent.items,
+                  page,
+                  /^(?!.*net\s*amount).*amount\s*:/i,
+                  newAmount,
+                  fontRegular,
+                  fontBold,
+                  rgb
+                );
+              }
 
-                  // White mask over old amount
-                  page.drawRectangle({
-                    x: x - 2,
-                    y: y - 2,
-                    width: boxWidth,
-                    height: fontSize + 4,
-                    color: rgb(1, 1, 1),
-                  });
-
-                  // Draw new amount
-                  page.drawText(newAmt, {
-                    x: x,
-                    y: y,
-                    size: fontSize,
-                    font: font,
-                    color: rgb(0, 0, 0),
-                  });
-                }
+              // Replace "Net Amount (RS) :"
+              if (newNetAmount) {
+                replaceFieldByLabel(
+                  textContent.items,
+                  page,
+                  /net\s*amount\s*(\(rs\))?\s*:/i,
+                  newNetAmount,
+                  fontRegular,
+                  fontBold,
+                  rgb
+                );
               }
             }
           }
