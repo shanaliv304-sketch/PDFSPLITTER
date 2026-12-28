@@ -11,6 +11,30 @@
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen">
 
+  <!-- Password Lock Screen -->
+  <div id="lockScreen" class="fixed inset-0 z-50 bg-slate-900/95 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4 text-center">
+      <div class="w-12 h-12 bg-blue-600 text-white rounded-xl flex items-center justify-center font-bold text-xl mx-auto">S</div>
+      <div>
+        <h2 class="text-lg font-bold text-slate-800">SlipSplit Protected</h2>
+        <p class="text-xs text-slate-500 mt-1">Website open karne ke liye password enter karein</p>
+      </div>
+      <form id="unlockForm" class="space-y-3">
+        <input
+          type="password"
+          id="passwordInput"
+          placeholder="Enter Password"
+          autofocus
+          class="w-full px-4 py-2.5 text-center text-sm tracking-widest border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
+        />
+        <p id="passError" class="hidden text-xs text-red-600 font-medium">Ghalat password! Dobara try karein.</p>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold py-2.5 rounded-lg transition cursor-pointer">
+          Unlock
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- Top Bar -->
   <header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
     <div class="flex items-center gap-3">
@@ -129,6 +153,28 @@
   </main>
 
   <script>
+    // Password Lock Logic
+    const lockScreen = document.getElementById('lockScreen');
+    const unlockForm = document.getElementById('unlockForm');
+    const passwordInput = document.getElementById('passwordInput');
+    const passError = document.getElementById('passError');
+
+    if (sessionStorage.getItem('slipsplit_unlocked') === 'true') {
+      lockScreen.classList.add('hidden');
+    }
+
+    unlockForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (passwordInput.value === '820846') {
+        sessionStorage.setItem('slipsplit_unlocked', 'true');
+        lockScreen.classList.add('hidden');
+      } else {
+        passError.classList.remove('hidden');
+        passwordInput.value = '';
+        passwordInput.focus();
+      }
+    });
+
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
     let currentFileBuffer = null;
@@ -357,7 +403,6 @@
         const rowText = rowWords.map(rw => rw.text).join(' ');
         const isNet = isNetWord || /net|\(rs|rs\./i.test(rowText);
 
-        // Find numeric value to the right on the same row
         let valWord = null;
         let minDx = Infinity;
         for (const cand of allWords) {
@@ -392,7 +437,6 @@
           const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
           const amtY = amtBox.y0;
 
-          // Find numeric words in the same column below Amount
           const colNumbers = allWords
             .filter(cand => {
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
@@ -403,7 +447,6 @@
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
-          // 1st below = PST:@16% (41.38), 2nd below = Net Amount (Rs.) (300.00)
           if (colNumbers.length >= 2) {
             const netBox = colNumbers[1].bbox;
             drawOcrReplacement(netBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
