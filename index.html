@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen">
 
@@ -57,7 +58,7 @@
           </div>
         </div>
 
-        <!-- Cut Settings (Visible in Only 1st Slip mode) -->
+        <!-- Cut Settings -->
         <div id="cropSettings" class="space-y-4">
           <div>
             <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1">
@@ -77,15 +78,15 @@
           </div>
         </div>
 
-        <!-- Amount Edit Settings (Visible in Edit Amount & Full Slip mode) -->
+        <!-- Amount Edit Settings -->
         <div id="amountSettings" class="hidden space-y-3 pt-1">
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Amount :</label>
-            <input type="text" id="amountInput" placeholder="e.g. 2,500.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <input type="text" id="amountInput" placeholder="e.g. 300.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Net Amount (RS) :</label>
-            <input type="text" id="netAmountInput" placeholder="e.g. 1,800.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <input type="text" id="netAmountInput" placeholder="e.g. 350.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <button id="applyAmountBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 rounded-lg transition cursor-pointer">
             🔍 Analyze & Replace Amount
@@ -113,7 +114,6 @@
           <span id="pageCountBadge" class="text-xs text-slate-500 font-medium"></span>
         </div>
 
-        <!-- Preview Canvases -->
         <div id="canvasList" class="w-full flex flex-col items-center gap-4 max-h-[520px] overflow-y-auto mb-5 p-2 bg-slate-50 rounded-lg border border-slate-200"></div>
 
         <div class="flex gap-3 w-full">
@@ -134,7 +134,7 @@
     let currentFileBuffer = null;
     let splitPdfBytes = null;
     let splitPdfUrl = null;
-    let mode = 'first'; // 'first' or 'edit'
+    let mode = 'first';
 
     const dropZone = document.getElementById('dropZone');
     const pdfInput = document.getElementById('pdfInput');
@@ -223,16 +223,15 @@
       processPdf();
     }
 
-    // Group PDF.js text items into horizontal lines and find label + value
-    function analyzeAndReplaceOnPage(items, page, isNetAmount, newValue, fontRegular, fontBold, rgb) {
-      if (!newValue) return 0;
+    // Engine 1: Fast PDF Text Layer Replacement
+    function replaceViaTextLayer(items, page, isNetAmount, newValue, fontRegular, fontBold, rgb) {
+      if (!newValue || !items || items.length === 0) return 0;
 
-      // Group items by Y coordinate (within 5pt tolerance)
       const lines = [];
       for (const item of items) {
         if (!item.str || !item.str.trim()) continue;
         const y = item.transform[5];
-        let line = lines.find(l => Math.abs(l.y - y) <= 5);
+        let line = lines.find(l => Math.abs(l.y - y) <= 8);
         if (!line) {
           line = { y, items: [] };
           lines.push(line);
@@ -240,61 +239,40 @@
         line.items.push(item);
       }
 
-      let replacedCount = 0;
-
+      let count = 0;
       for (const line of lines) {
-        // Sort items left-to-right
         line.items.sort((a, b) => a.transform[4] - b.transform[4]);
-        const fullLineText = line.items.map(it => it.str).join(' ');
+        const compactText = line.items.map(it => it.str).join('').replace(/\s+/g, '');
 
-        const matchesNet = /net\s*amount/i.test(fullLineText);
-        const matchesAmount = /amount/i.test(fullLineText);
+        const hasNet = /netamount/i.test(compactText);
+        const hasAmt = /amount/i.test(compactText);
 
-        if (isNetAmount && !matchesNet) continue;
-        if (!isNetAmount && (!matchesAmount || matchesNet)) continue;
+        if (isNetAmount && !hasNet) continue;
+        if (!isNetAmount && (!hasAmt || hasNet)) continue;
 
-        // Find the item containing "Amount"
-        const labelIdx = line.items.findIndex(it => /amount/i.test(it.str));
+        const labelIdx = line.items.findIndex(it => /amount/i.test(it.str.replace(/\s+/g, '')));
         if (labelIdx === -1) continue;
 
-        // Look for the value item to the right of the label (skipping ":" or "(RS)")
         let targetItem = null;
         for (let k = labelIdx; k < line.items.length; k++) {
           const it = line.items[k];
           const txt = it.str.trim();
-
-          // If label + value are in the same item (e.g. "Amount : 2,500")
           const colonIdx = it.str.indexOf(':');
-          if (colonIdx !== -1 && it.str.slice(colonIdx + 1).trim().length > 0) {
+          if (colonIdx !== -1 && /\d/.test(it.str.slice(colonIdx + 1))) {
             const prefix = it.str.slice(0, colonIdx + 1) + ' ';
-            const fontSize = Math.hypot(it.transform[0], it.transform[1]) || 10;
+            const fontSize = Math.hypot(it.transform[0], it.transform[1]) || 9;
             const isBold = (it.fontName || '').toLowerCase().includes('bold');
             const font = isBold ? fontBold : fontRegular;
             const prefixWidth = font.widthOfTextAtSize(prefix, fontSize);
             const valX = it.transform[4] + prefixWidth;
             const boxWidth = Math.max(it.width - prefixWidth, font.widthOfTextAtSize(newValue, fontSize)) + 10;
 
-            page.drawRectangle({
-              x: valX - 1,
-              y: it.transform[5] - 2,
-              width: boxWidth,
-              height: fontSize + 4,
-              color: rgb(1, 1, 1),
-            });
-
-            page.drawText(newValue, {
-              x: valX,
-              y: it.transform[5],
-              size: fontSize,
-              font: font,
-              color: rgb(0, 0, 0),
-            });
-            replacedCount++;
+            page.drawRectangle({ x: valX - 1, y: it.transform[5] - 2, width: boxWidth, height: fontSize + 4, color: rgb(1, 1, 1) });
+            page.drawText(newValue, { x: valX, y: it.transform[5], size: fontSize, font, color: rgb(0, 0, 0) });
+            count++;
             targetItem = 'handled';
             break;
           }
-
-          // Otherwise, find the first numeric/value item after the label
           if (k > labelIdx && /\d/.test(txt)) {
             targetItem = it;
             break;
@@ -303,33 +281,82 @@
 
         if (targetItem && targetItem !== 'handled') {
           const tx = targetItem.transform;
-          const x = tx[4];
-          const y = tx[5];
-          const fontSize = Math.hypot(tx[0], tx[1]) || 10;
+          const fontSize = Math.hypot(tx[0], tx[1]) || 9;
           const isBold = (targetItem.fontName || '').toLowerCase().includes('bold');
           const font = isBold ? fontBold : fontRegular;
           const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize)) + 10;
 
-          page.drawRectangle({
-            x: x - 2,
-            y: y - 2,
-            width: boxWidth,
-            height: fontSize + 4,
-            color: rgb(1, 1, 1),
-          });
-
-          page.drawText(newValue, {
-            x: x,
-            y: y,
-            size: fontSize,
-            font: font,
-            color: rgb(0, 0, 0),
-          });
-          replacedCount++;
+          page.drawRectangle({ x: tx[4] - 2, y: tx[5] - 2, width: boxWidth, height: fontSize + 4, color: rgb(1, 1, 1) });
+          page.drawText(newValue, { x: tx[4], y: tx[5], size: fontSize, font, color: rgb(0, 0, 0) });
+          count++;
         }
       }
+      return count;
+    }
 
-      return replacedCount;
+    // Engine 2: OCR Fallback for Image/Vector PDFs
+    async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
+      const scale = 2.0;
+      const viewport = pdfJsPage.getViewport({ scale });
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = viewport.width;
+      offCanvas.height = viewport.height;
+      await pdfJsPage.render({ canvasContext: offCanvas.getContext('2d'), viewport }).promise;
+
+      const { data } = await Tesseract.recognize(offCanvas, 'eng');
+      const { width: pdfW, height: pdfH } = page.getSize();
+
+      let amtCount = 0;
+      let netAmtCount = 0;
+
+      for (const line of data.lines) {
+        const words = line.words || [];
+        const lineText = line.text || '';
+        const isNet = /net\s*amount/i.test(lineText);
+        const isAmt = /amount/i.test(lineText) && !isNet;
+
+        if (!isNet && !isAmt) continue;
+        if (isAmt && !newAmount) continue;
+        if (isNet && !newNetAmount) continue;
+
+        // Find the label word "Amount"
+        const labelWordIdx = words.findIndex(w => /amount/i.test(w.text));
+        if (labelWordIdx === -1) continue;
+
+        // Find the numeric value word to the right of the label
+        const valWord = words.slice(labelWordIdx + 1).find(w => /\d/.test(w.text));
+        if (!valWord) continue;
+
+        const bbox = valWord.bbox; // pixel coords (top-left origin)
+        const pdfX = (bbox.x0 / viewport.width) * pdfW;
+        const pdfYTop = pdfH - ((bbox.y0 / viewport.height) * pdfH);
+        const pdfYBottom = pdfH - ((bbox.y1 / viewport.height) * pdfH);
+        const boxH = Math.max(pdfYTop - pdfYBottom, 8);
+        const fontSize = Math.min(Math.max(boxH * 0.95, 7), 12);
+        const newVal = isNet ? newNetAmount : newAmount;
+        const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 8;
+
+        page.drawRectangle({
+          x: pdfX - 2,
+          y: pdfYBottom - 2,
+          width: boxW,
+          height: boxH + 4,
+          color: rgb(1, 1, 1),
+        });
+
+        page.drawText(newVal, {
+          x: pdfX,
+          y: pdfYBottom + 1,
+          size: fontSize,
+          font: fontRegular,
+          color: rgb(0, 0, 0),
+        });
+
+        if (isNet) netAmtCount++;
+        else amtCount++;
+      }
+
+      return { amtCount, netAmtCount };
     }
 
     async function processPdf() {
@@ -380,15 +407,28 @@
               const textContent = await pdfJsPage.getTextContent();
               const page = pages[p];
 
-              if (newAmount) {
-                amtCount += analyzeAndReplaceOnPage(textContent.items, page, false, newAmount, fontRegular, fontBold, rgb);
+              let pageAmt = newAmount ? replaceViaTextLayer(textContent.items, page, false, newAmount, fontRegular, fontBold, rgb) : 0;
+              let pageNet = newNetAmount ? replaceViaTextLayer(textContent.items, page, true, newNetAmount, fontRegular, fontBold, rgb) : 0;
+
+              // If text layer didn't find them, run OCR automatically
+              if ((newAmount && pageAmt === 0) || (newNetAmount && pageNet === 0)) {
+                document.getElementById('statusText').textContent = 'Scanning image/vector PDF (OCR)...';
+                const ocrRes = await replaceViaOCR(
+                  pdfJsPage,
+                  page,
+                  pageAmt === 0 ? newAmount : '',
+                  pageNet === 0 ? newNetAmount : '',
+                  fontRegular,
+                  rgb
+                );
+                pageAmt += ocrRes.amtCount;
+                pageNet += ocrRes.netAmtCount;
               }
-              if (newNetAmount) {
-                netAmtCount += analyzeAndReplaceOnPage(textContent.items, page, true, newNetAmount, fontRegular, fontBold, rgb);
-              }
+
+              amtCount += pageAmt;
+              netAmtCount += pageNet;
             }
 
-            // Show Analysis Result
             let logHtml = '<div class="font-bold text-slate-800 mb-1">Analysis Result:</div>';
             if (newAmount) {
               logHtml += amtCount > 0
@@ -425,7 +465,7 @@
           canvas.className = 'border border-slate-300 rounded shadow-sm max-w-full h-auto bg-white';
           canvas.height = viewport.height;
           canvas.width = viewport.width;
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
           canvasList.appendChild(canvas);
         }
 
