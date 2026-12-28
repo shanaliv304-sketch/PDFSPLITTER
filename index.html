@@ -383,7 +383,7 @@
       });
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback
+    // Engine 2: 300 DPI High-Precision OCR Fallback (Locked to Price Information Column)
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
       const scale = 3.0;
       const viewport = pdfJsPage.getViewport({ scale });
@@ -399,13 +399,15 @@
       const pdfW = cropBox.width;
       const pdfH = cropBox.height;
 
-      const allWords = data.words || [];
+      // Only look in the Price Information column (right side: x > 65% of page width)
+      const allWords = (data.words || []).filter(w => w.bbox.x0 > viewport.width * 0.65);
+
       let amtCount = 0;
       let netAmtCount = 0;
       const amountValueBboxes = [];
       const replacedNetYs = [];
 
-      // Pass 1: Find Amount and Net Amount via text
+      // Pass 1: Find Amount and Net Amount via text in Price Information column
       for (let i = 0; i < allWords.length; i++) {
         const w = allWords[i];
         const isAmtWord = /amount|am0unt|arnount/i.test(w.text);
@@ -429,7 +431,7 @@
           const candCenterY = (cand.bbox.y0 + cand.bbox.y1) / 2;
           if (Math.abs(candCenterY - labelCenterY) <= labelH * 0.9 && /\d/.test(cand.text)) {
             const dx = cand.bbox.x0 - w.bbox.x1;
-            if (dx < minDx && dx < viewport.width * 0.35) {
+            if (dx < minDx && dx < viewport.width * 0.25) {
               minDx = dx;
               valWord = cand;
             }
@@ -458,7 +460,7 @@
       if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
           const amtY = amtBox.y0;
-          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.18);
+          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.16);
           if (alreadyReplacedHere) continue;
 
           const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
@@ -466,9 +468,9 @@
             .filter(cand => {
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
               return /\d/.test(cand.text) &&
-                     Math.abs(cx - amtCenterX) < viewport.width * 0.12 &&
+                     Math.abs(cx - amtCenterX) < viewport.width * 0.10 &&
                      cand.bbox.y0 > amtY + 15 &&
-                     cand.bbox.y0 < amtY + viewport.height * 0.18;
+                     cand.bbox.y0 < amtY + viewport.height * 0.16;
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
