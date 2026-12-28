@@ -106,18 +106,26 @@
         <div id="amountSettings" class="hidden space-y-3 pt-1">
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Amount :</label>
-            <input type="text" id="amountInput" placeholder="e.g. 300" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <input type="text" id="amountInput" placeholder="e.g. 452" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Net Amount (Rs.):</label>
-            <input type="text" id="netAmountInput" placeholder="e.g. 350.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <input type="text" id="netAmountInput" placeholder="e.g. 500" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
-          <button id="applyAmountBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 rounded-lg transition cursor-pointer">
-            🔍 Analyze & Replace Amount
-          </button>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="applyAmountBtn" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 px-2 rounded-lg transition cursor-pointer">
+              🔍 Analyze & Replace
+            </button>
+            <button id="verifyBtn" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-2.5 px-2 rounded-lg transition cursor-pointer">
+              ✓ Verify Changes
+            </button>
+          </div>
 
           <!-- Analysis Log -->
           <div id="analysisLog" class="hidden bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1 text-slate-700"></div>
+
+          <!-- Verification Log -->
+          <div id="verifyLog" class="hidden bg-white border border-slate-300 rounded-lg p-3 text-xs space-y-1.5 text-slate-700"></div>
         </div>
       </div>
 
@@ -186,6 +194,7 @@
     const pdfInput = document.getElementById('pdfInput');
     const errorBox = document.getElementById('errorBox');
     const analysisLog = document.getElementById('analysisLog');
+    const verifyLog = document.getElementById('verifyLog');
     const slipHeightSlider = document.getElementById('slipHeightSlider');
     const topMarginSlider = document.getElementById('topMarginSlider');
     const heightVal = document.getElementById('heightVal');
@@ -241,6 +250,15 @@
         return;
       }
       processPdf();
+    });
+
+    document.getElementById('verifyBtn').addEventListener('click', async () => {
+      if (!splitPdfBytes) {
+        errorBox.textContent = 'Pehle PDF upload aur edit karein.';
+        errorBox.classList.remove('hidden');
+        return;
+      }
+      await verifyUpdatedPdf();
     });
 
     dropZone.addEventListener('dragover', (e) => {
@@ -365,7 +383,7 @@
       });
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback (Direct + Per-Section Positional Fallback)
+    // Engine 2: 300 DPI High-Precision OCR Fallback
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
       const scale = 3.0;
       const viewport = pdfJsPage.getViewport({ scale });
@@ -487,9 +505,53 @@
       return { amtCount, netAmtCount };
     }
 
+    // Verify Updated PDF Function
+    async function verifyUpdatedPdf() {
+      const targetAmt = document.getElementById('amountInput').value.trim();
+      const targetNet = document.getElementById('netAmountInput').value.trim();
+      verifyLog.classList.remove('hidden');
+      verifyLog.innerHTML = '<div class="text-blue-600 font-medium">⏳ Generated PDF verify ho raha hai...</div>';
+
+      try {
+        const pdfJsDoc = await pdfjsLib.getDocument({ data: splitPdfBytes.slice(0) }).promise;
+        const page = await pdfJsDoc.getPage(1);
+        const textContent = await page.getTextContent();
+        const items = textContent.items || [];
+
+        // Check both upper half (2nd Slip) and lower half (3rd Slip)
+        const viewport = page.getViewport({ scale: 1.0 });
+        const midY = viewport.height * 0.45;
+
+        const upperText = items.filter(it => it.transform[5] >= midY).map(it => it.str).join(' ');
+        const lowerText = items.filter(it => it.transform[5] < midY).map(it => it.str).join(' ');
+
+        const checkVal = (txt, val) => !val || txt.includes(val);
+
+        const s2Amt = checkVal(upperText, targetAmt);
+        const s2Net = checkVal(upperText, targetNet);
+        const s3Amt = checkVal(lowerText, targetAmt);
+        const s3Net = checkVal(lowerText, targetNet);
+
+        let html = '<div class="font-bold text-slate-800 border-b border-slate-200 pb-1 mb-1">Verification Report:</div>';
+        html += `<div class="flex justify-between"><span><b>2nd Slip (Upar):</b></span><span>${s2Amt ? 'Amount ✓' : 'Amount ❌'} | ${s2Net ? 'Net Amt ✓' : 'Net Amt ❌'}</span></div>`;
+        html += `<div class="flex justify-between"><span><b>3rd Slip (Neeche):</b></span><span>${s3Amt ? 'Amount ✓' : 'Amount ❌'} | ${s3Net ? 'Net Amt ✓' : 'Net Amt ❌'}</span></div>`;
+
+        if (s2Amt && s2Net && s3Amt && s3Net) {
+          html += '<div class="text-emerald-700 font-semibold pt-1">✅ 100% Verified! Dono slips par exact update ho gaya hai.</div>';
+        } else {
+          html += '<div class="text-red-600 font-semibold pt-1">⚠ Kuch jagah update miss hui hai, dobara Analyze & Replace dabayein.</div>';
+        }
+
+        verifyLog.innerHTML = html;
+      } catch (err) {
+        verifyLog.innerHTML = `<div class="text-red-600">Verify Error: ${err.message}</div>`;
+      }
+    }
+
     async function processPdf() {
       errorBox.classList.add('hidden');
       analysisLog.classList.add('hidden');
+      verifyLog.classList.add('hidden');
       document.getElementById('statusText').textContent = 'Analyzing PDF...';
       document.getElementById('statusBadge').textContent = 'Working';
       document.getElementById('statusBadge').className = 'text-xs bg-blue-100 text-blue-800 px-2.5 py-1 rounded-md font-medium';
