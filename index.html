@@ -88,9 +88,11 @@
             <input type="text" id="netAmountInput" placeholder="e.g. 1,800.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <button id="applyAmountBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 rounded-lg transition cursor-pointer">
-            Update Amounts & Preview
+            🔍 Analyze & Replace Amount
           </button>
-          <p class="text-[11px] text-slate-400">Jo field khali chhodenge wo original hi rahegi.</p>
+
+          <!-- Analysis Log -->
+          <div id="analysisLog" class="hidden bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1 text-slate-700"></div>
         </div>
       </div>
 
@@ -137,6 +139,7 @@
     const dropZone = document.getElementById('dropZone');
     const pdfInput = document.getElementById('pdfInput');
     const errorBox = document.getElementById('errorBox');
+    const analysisLog = document.getElementById('analysisLog');
     const slipHeightSlider = document.getElementById('slipHeightSlider');
     const topMarginSlider = document.getElementById('topMarginSlider');
     const heightVal = document.getElementById('heightVal');
@@ -146,7 +149,6 @@
     const cropSettings = document.getElementById('cropSettings');
     const amountSettings = document.getElementById('amountSettings');
 
-    // Load saved settings
     if (localStorage.getItem('slipHeightPct')) {
       slipHeightSlider.value = localStorage.getItem('slipHeightPct');
       heightVal.textContent = slipHeightSlider.value + '%';
@@ -156,7 +158,6 @@
       topVal.textContent = topMarginSlider.value + '%';
     }
 
-    // Mode Toggle
     modeFirstBtn.addEventListener('click', () => {
       mode = 'first';
       modeFirstBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-blue-600 bg-blue-50 text-blue-700 cursor-pointer';
@@ -175,7 +176,6 @@
       if (currentFileBuffer) processPdf();
     });
 
-    // Sliders
     slipHeightSlider.addEventListener('input', () => {
       heightVal.textContent = slipHeightSlider.value + '%';
       localStorage.setItem('slipHeightPct', slipHeightSlider.value);
@@ -189,10 +189,14 @@
     });
 
     document.getElementById('applyAmountBtn').addEventListener('click', () => {
-      if (currentFileBuffer) processPdf();
+      if (!currentFileBuffer) {
+        errorBox.textContent = 'Pehle PDF file upload karein.';
+        errorBox.classList.remove('hidden');
+        return;
+      }
+      processPdf();
     });
 
-    // Drag & Drop
     dropZone.addEventListener('dragover', (e) => {
       e.preventDefault();
       dropZone.classList.add('border-blue-500', 'bg-blue-50');
@@ -219,77 +223,92 @@
       processPdf();
     }
 
-    // Helper: Find label and replace the value right next to it seamlessly
-    function replaceFieldByLabel(items, page, labelRegex, newValue, fontRegular, fontBold, rgb) {
-      if (!newValue) return;
+    // Group PDF.js text items into horizontal lines and find label + value
+    function analyzeAndReplaceOnPage(items, page, isNetAmount, newValue, fontRegular, fontBold, rgb) {
+      if (!newValue) return 0;
 
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        const text = (item.str || '').trim();
-        if (!labelRegex.test(text)) continue;
-
-        const labelX = item.transform[4];
-        const labelY = item.transform[5];
-        const labelFontSize = Math.hypot(item.transform[0], item.transform[1]) || 10;
-
-        // Case 1: Label and value are in the SAME text item (e.g., "Amount : 2500")
-        const colonIdx = item.str.indexOf(':');
-        if (colonIdx !== -1 && item.str.slice(colonIdx + 1).trim().length > 0) {
-          const prefix = item.str.slice(0, colonIdx + 1) + ' ';
-          const isBold = (item.fontName || '').toLowerCase().includes('bold');
-          const font = isBold ? fontBold : fontRegular;
-          const prefixWidth = font.widthOfTextAtSize(prefix, labelFontSize);
-          const valX = labelX + prefixWidth;
-          const maskWidth = Math.max(item.width - prefixWidth, font.widthOfTextAtSize(newValue, labelFontSize)) + 8;
-
-          page.drawRectangle({
-            x: valX - 1,
-            y: labelY - 2,
-            width: maskWidth,
-            height: labelFontSize + 4,
-            color: rgb(1, 1, 1),
-          });
-
-          page.drawText(newValue, {
-            x: valX,
-            y: labelY,
-            size: labelFontSize,
-            font: font,
-            color: rgb(0, 0, 0),
-          });
-          continue;
+      // Group items by Y coordinate (within 5pt tolerance)
+      const lines = [];
+      for (const item of items) {
+        if (!item.str || !item.str.trim()) continue;
+        const y = item.transform[5];
+        let line = lines.find(l => Math.abs(l.y - y) <= 5);
+        if (!line) {
+          line = { y, items: [] };
+          lines.push(line);
         }
+        line.items.push(item);
+      }
 
-        // Case 2: Value is in a SEPARATE text item on the same line (to the right of the label)
+      let replacedCount = 0;
+
+      for (const line of lines) {
+        // Sort items left-to-right
+        line.items.sort((a, b) => a.transform[4] - b.transform[4]);
+        const fullLineText = line.items.map(it => it.str).join(' ');
+
+        const matchesNet = /net\s*amount/i.test(fullLineText);
+        const matchesAmount = /amount/i.test(fullLineText);
+
+        if (isNetAmount && !matchesNet) continue;
+        if (!isNetAmount && (!matchesAmount || matchesNet)) continue;
+
+        // Find the item containing "Amount"
+        const labelIdx = line.items.findIndex(it => /amount/i.test(it.str));
+        if (labelIdx === -1) continue;
+
+        // Look for the value item to the right of the label (skipping ":" or "(RS)")
         let targetItem = null;
-        let minDistance = Infinity;
+        for (let k = labelIdx; k < line.items.length; k++) {
+          const it = line.items[k];
+          const txt = it.str.trim();
 
-        for (let j = 0; j < items.length; j++) {
-          if (i === j) continue;
-          const candidate = items[j];
-          if (!candidate.str || !candidate.str.trim()) continue;
+          // If label + value are in the same item (e.g. "Amount : 2,500")
+          const colonIdx = it.str.indexOf(':');
+          if (colonIdx !== -1 && it.str.slice(colonIdx + 1).trim().length > 0) {
+            const prefix = it.str.slice(0, colonIdx + 1) + ' ';
+            const fontSize = Math.hypot(it.transform[0], it.transform[1]) || 10;
+            const isBold = (it.fontName || '').toLowerCase().includes('bold');
+            const font = isBold ? fontBold : fontRegular;
+            const prefixWidth = font.widthOfTextAtSize(prefix, fontSize);
+            const valX = it.transform[4] + prefixWidth;
+            const boxWidth = Math.max(it.width - prefixWidth, font.widthOfTextAtSize(newValue, fontSize)) + 10;
 
-          const candX = candidate.transform[4];
-          const candY = candidate.transform[5];
+            page.drawRectangle({
+              x: valX - 1,
+              y: it.transform[5] - 2,
+              width: boxWidth,
+              height: fontSize + 4,
+              color: rgb(1, 1, 1),
+            });
 
-          // Same horizontal line (within 4pt) and to the right of the label
-          if (Math.abs(candY - labelY) <= 4 && candX > labelX) {
-            const dist = candX - labelX;
-            if (dist < minDistance) {
-              minDistance = dist;
-              targetItem = candidate;
-            }
+            page.drawText(newValue, {
+              x: valX,
+              y: it.transform[5],
+              size: fontSize,
+              font: font,
+              color: rgb(0, 0, 0),
+            });
+            replacedCount++;
+            targetItem = 'handled';
+            break;
+          }
+
+          // Otherwise, find the first numeric/value item after the label
+          if (k > labelIdx && /\d/.test(txt)) {
+            targetItem = it;
+            break;
           }
         }
 
-        if (targetItem) {
+        if (targetItem && targetItem !== 'handled') {
           const tx = targetItem.transform;
           const x = tx[4];
           const y = tx[5];
-          const fontSize = Math.hypot(tx[0], tx[1]) || labelFontSize;
+          const fontSize = Math.hypot(tx[0], tx[1]) || 10;
           const isBold = (targetItem.fontName || '').toLowerCase().includes('bold');
           const font = isBold ? fontBold : fontRegular;
-          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize)) + 8;
+          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize)) + 10;
 
           page.drawRectangle({
             x: x - 2,
@@ -306,13 +325,17 @@
             font: font,
             color: rgb(0, 0, 0),
           });
+          replacedCount++;
         }
       }
+
+      return replacedCount;
     }
 
     async function processPdf() {
       errorBox.classList.add('hidden');
-      document.getElementById('statusText').textContent = 'Processing...';
+      analysisLog.classList.add('hidden');
+      document.getElementById('statusText').textContent = 'Analyzing PDF...';
       document.getElementById('statusBadge').textContent = 'Working';
       document.getElementById('statusBadge').className = 'text-xs bg-blue-100 text-blue-800 px-2.5 py-1 rounded-md font-medium';
 
@@ -343,6 +366,9 @@
           const newAmount = document.getElementById('amountInput').value.trim();
           const newNetAmount = document.getElementById('netAmountInput').value.trim();
 
+          let amtCount = 0;
+          let netAmtCount = 0;
+
           if (newAmount || newNetAmount) {
             const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
             const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -354,32 +380,28 @@
               const textContent = await pdfJsPage.getTextContent();
               const page = pages[p];
 
-              // Replace "Amount :" (excluding "Net Amount")
               if (newAmount) {
-                replaceFieldByLabel(
-                  textContent.items,
-                  page,
-                  /^(?!.*net\s*amount).*amount\s*:/i,
-                  newAmount,
-                  fontRegular,
-                  fontBold,
-                  rgb
-                );
+                amtCount += analyzeAndReplaceOnPage(textContent.items, page, false, newAmount, fontRegular, fontBold, rgb);
               }
-
-              // Replace "Net Amount (RS) :"
               if (newNetAmount) {
-                replaceFieldByLabel(
-                  textContent.items,
-                  page,
-                  /net\s*amount\s*(\(rs\))?\s*:/i,
-                  newNetAmount,
-                  fontRegular,
-                  fontBold,
-                  rgb
-                );
+                netAmtCount += analyzeAndReplaceOnPage(textContent.items, page, true, newNetAmount, fontRegular, fontBold, rgb);
               }
             }
+
+            // Show Analysis Result
+            let logHtml = '<div class="font-bold text-slate-800 mb-1">Analysis Result:</div>';
+            if (newAmount) {
+              logHtml += amtCount > 0
+                ? `<div class="text-emerald-700">✓ <b>Amount :</b> ${amtCount} jagah identify karke <b>${newAmount}</b> se replace kar diya gaya.</div>`
+                : `<div class="text-amber-700">⚠ <b>Amount :</b> PDF mein nahi mila.</div>`;
+            }
+            if (newNetAmount) {
+              logHtml += netAmtCount > 0
+                ? `<div class="text-emerald-700">✓ <b>Net Amount (RS) :</b> ${netAmtCount} jagah identify karke <b>${newNetAmount}</b> se replace kar diya gaya.</div>`
+                : `<div class="text-amber-700">⚠ <b>Net Amount (RS) :</b> PDF mein nahi mila.</div>`;
+            }
+            analysisLog.innerHTML = logHtml;
+            analysisLog.classList.remove('hidden');
           }
 
           splitPdfBytes = await pdfDoc.save();
@@ -391,7 +413,6 @@
         const blob = new Blob([splitPdfBytes], { type: 'application/pdf' });
         splitPdfUrl = URL.createObjectURL(blob);
 
-        // Render Preview
         const loadingTask = pdfjsLib.getDocument({ data: splitPdfBytes });
         const pdf = await loadingTask.promise;
         const canvasList = document.getElementById('canvasList');
