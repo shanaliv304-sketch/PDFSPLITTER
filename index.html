@@ -427,9 +427,12 @@
             amtCount++;
           }
         } else if (isNet && newNetAmount) {
-          drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
-          replacedNetYs.push(valWord.bbox.y0);
-          netAmtCount++;
+          const alreadyDone = replacedNetYs.some(ny => Math.abs(ny - valWord.bbox.y0) < 15);
+          if (!alreadyDone) {
+            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+            replacedNetYs.push(valWord.bbox.y0);
+            netAmtCount++;
+          }
         }
       }
 
@@ -451,7 +454,6 @@
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
-          // Group numbers by row (in case decimals are split into separate words)
           const rowGroups = [];
           for (const num of rawColNumbers) {
             const last = rowGroups[rowGroups.length - 1];
@@ -546,8 +548,8 @@
                   fontRegular,
                   rgb
                 );
-                pageAmt += ocrRes.amtCount;
-                pageNet += ocrRes.netAmtCount;
+                if (pageAmt < 2) pageAmt = Math.max(pageAmt, ocrRes.amtCount);
+                if (pageNet < 2) pageNet = Math.max(pageNet, ocrRes.netAmtCount);
               }
 
               amtCount += pageAmt;
