@@ -1,14 +1,10 @@
-1. index.html Code
-<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SlipSplit — Exact PDF 1st Slip Splitter & Printer</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- pdf-lib: PDF ko exact crop/split karne ke liye -->
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <!-- pdf.js: Screen par preview dikhane ke liye -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen">
@@ -26,9 +22,9 @@
 
   <main class="max-w-5xl mx-auto p-6 grid grid-cols-1 md:grid-cols-12 gap-6">
     
-    <!-- Left: Upload & Settings -->
+    <!-- Left: Upload & Status -->
     <div class="md:col-span-5 space-y-4">
-      <label class="block border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-xl p-8 text-center cursor-pointer transition">
+      <label id="dropZone" class="block border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-xl p-8 text-center cursor-pointer transition">
         <input type="file" id="pdfInput" accept="application/pdf" class="hidden" />
         <div class="text-blue-600 font-semibold text-base mb-1">3-Slip PDF yahan Upload karein</div>
         <p class="text-xs text-slate-500">Click karein ya file drag & drop karein</p>
@@ -37,10 +33,12 @@
       <div id="fileInfo" class="hidden bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
         <div>
           <p id="fileName" class="text-sm font-semibold text-slate-800 truncate max-w-[200px]"></p>
-          <p class="text-xs text-slate-500">1st Slip (Top 1/3) auto-split ho gayi hai</p>
+          <p id="statusText" class="text-xs text-slate-500">Processing...</p>
         </div>
-        <span class="text-xs bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-md font-medium">Ready</span>
+        <span id="statusBadge" class="text-xs bg-blue-100 text-blue-800 px-2.5 py-1 rounded-md font-medium">Working</span>
       </div>
+
+      <div id="errorBox" class="hidden bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl p-3"></div>
     </div>
 
     <!-- Right: Exact Preview & Print -->
@@ -56,7 +54,6 @@
           </span>
         </div>
 
-        <!-- Exact PDF Preview Canvas -->
         <canvas id="previewCanvas" class="border border-slate-200 rounded-lg shadow-sm max-w-full h-auto mb-5"></canvas>
 
         <div class="flex gap-3 w-full">
@@ -77,54 +74,89 @@
     let splitPdfBytes = null;
     let splitPdfUrl = null;
 
-    document.getElementById('pdfInput').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
+    const dropZone = document.getElementById('dropZone');
+    const pdfInput = document.getElementById('pdfInput');
+    const errorBox = document.getElementById('errorBox');
 
-      document.getElementById('fileName').textContent = file.name;
-      document.getElementById('fileInfo').classList.remove('hidden');
-
-      const arrayBuffer = await file.arrayBuffer();
-
-      // 1. pdf-lib se exact Top 1/3rd page crop karein
-      const { PDFDocument } = PDFLib;
-      const originalPdf = await PDFDocument.load(arrayBuffer);
-      const newPdf = await PDFDocument.create();
-
-      const [copiedPage] = await newPdf.copyPages(originalPdf, [0]);
-      const { width, height } = copiedPage.getSize();
-
-      // Top 1/3rd hissa (PDF coordinates bottom-left se start hoti hain)
-      const slipHeight = height / 3;
-      copiedPage.setCropBox(0, height - slipHeight, width, slipHeight);
-      copiedPage.setMediaBox(0, height - slipHeight, width, slipHeight);
-
-      newPdf.addPages([copiedPage]);
-      splitPdfBytes = await newPdf.save();
-
-      // Purana URL clean karein aur naya Blob URL banayein
-      if (splitPdfUrl) URL.revokeObjectURL(splitPdfUrl);
-      const blob = new Blob([splitPdfBytes], { type: 'application/pdf' });
-      splitPdfUrl = URL.createObjectURL(blob);
-
-      // 2. Screen par exact preview dikhayein
-      const loadingTask = pdfjsLib.getDocument({ data: splitPdfBytes });
-      const pdf = await loadingTask.promise;
-      const page = await pdf.getPage(1);
-      const viewport = page.getViewport({ scale: 1.5 });
-
-      const canvas = document.getElementById('previewCanvas');
-      const context = canvas.getContext('2d');
-      canvas.height = viewport.height;
-      canvas.width = viewport.width;
-
-      await page.render({ canvasContext: context, viewport: viewport }).promise;
-
-      document.getElementById('emptyState').classList.add('hidden');
-      document.getElementById('previewContainer').classList.remove('hidden');
+    // Drag & Drop support
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-blue-500', 'bg-blue-50');
     });
 
-    // Exact PDF Print (Hidden iframe ke zariye taake browser exact PDF print kare)
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+      const file = e.dataTransfer.files[0];
+      if (file) processPdf(file);
+    });
+
+    pdfInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) processPdf(file);
+    });
+
+    async function processPdf(file) {
+      errorBox.classList.add('hidden');
+      document.getElementById('fileName').textContent = file.name;
+      document.getElementById('statusText').textContent = 'Splitting 1st slip...';
+      document.getElementById('statusBadge').textContent = 'Working';
+      document.getElementById('fileInfo').classList.remove('hidden');
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+
+        // 1. pdf-lib se exact Top 1/3rd page crop karein
+        const { PDFDocument } = PDFLib;
+        const originalPdf = await PDFDocument.load(arrayBuffer);
+        const newPdf = await PDFDocument.create();
+
+        const [copiedPage] = await newPdf.copyPages(originalPdf, [0]);
+        const { width, height } = copiedPage.getSize();
+
+        const slipHeight = height / 3;
+        copiedPage.setCropBox(0, height - slipHeight, width, slipHeight);
+        copiedPage.setMediaBox(0, height - slipHeight, width, slipHeight);
+
+        newPdf.addPage(copiedPage);
+        splitPdfBytes = await newPdf.save();
+
+        if (splitPdfUrl) URL.revokeObjectURL(splitPdfUrl);
+        const blob = new Blob([splitPdfBytes], { type: 'application/pdf' });
+        splitPdfUrl = URL.createObjectURL(blob);
+
+        // 2. Screen par exact preview dikhayein
+        const loadingTask = pdfjsLib.getDocument({ data: splitPdfBytes });
+        const pdf = await loadingTask.promise;
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 1.5 });
+
+        const canvas = document.getElementById('previewCanvas');
+        const context = canvas.getContext('2d');
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+
+        await page.render({ canvasContext: context, viewport: viewport }).promise;
+
+        document.getElementById('emptyState').classList.add('hidden');
+        document.getElementById('previewContainer').classList.remove('hidden');
+        document.getElementById('statusText').textContent = '1st Slip (Top 1/3) auto-split ho gayi hai';
+        document.getElementById('statusBadge').textContent = 'Ready';
+        document.getElementById('statusBadge').className = 'text-xs bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-md font-medium';
+      } catch (err) {
+        console.error(err);
+        errorBox.textContent = 'Error: ' + err.message;
+        errorBox.classList.remove('hidden');
+        document.getElementById('statusText').textContent = 'Split failed';
+        document.getElementById('statusBadge').textContent = 'Error';
+        document.getElementById('statusBadge').className = 'text-xs bg-red-100 text-red-800 px-2.5 py-1 rounded-md font-medium';
+      }
+    }
+
     document.getElementById('printBtn').addEventListener('click', () => {
       if (!splitPdfUrl) return;
       const iframe = document.createElement('iframe');
@@ -137,7 +169,6 @@
       };
     });
 
-    // Download Slip #1
     document.getElementById('downloadBtn').addEventListener('click', () => {
       if (!splitPdfUrl) return;
       const a = document.createElement('a');
