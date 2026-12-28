@@ -440,7 +440,7 @@
       if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
           const amtY = amtBox.y0;
-          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.14);
+          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.18);
           if (alreadyReplacedHere) continue;
 
           const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
@@ -450,7 +450,7 @@
               return /\d/.test(cand.text) &&
                      Math.abs(cx - amtCenterX) < viewport.width * 0.08 &&
                      cand.bbox.y0 > amtY + 15 &&
-                     cand.bbox.y0 < amtY + viewport.height * 0.14;
+                     cand.bbox.y0 < amtY + viewport.height * 0.18;
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
