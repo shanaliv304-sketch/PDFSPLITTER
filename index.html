@@ -466,7 +466,7 @@
             .filter(cand => {
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
               return /\d/.test(cand.text) &&
-                     Math.abs(cx - amtCenterX) < viewport.width * 0.08 &&
+                     Math.abs(cx - amtCenterX) < viewport.width * 0.12 &&
                      cand.bbox.y0 > amtY + 15 &&
                      cand.bbox.y0 < amtY + viewport.height * 0.18;
             })
@@ -518,7 +518,6 @@
         const textContent = await page.getTextContent();
         const items = textContent.items || [];
 
-        // Check both upper half (2nd Slip) and lower half (3rd Slip)
         const viewport = page.getViewport({ scale: 1.0 });
         const midY = viewport.height * 0.45;
 
@@ -642,7 +641,7 @@
         const blob = new Blob([splitPdfBytes], { type: 'application/pdf' });
         splitPdfUrl = URL.createObjectURL(blob);
 
-        const loadingTask = pdfjsLib.getDocument({ data: splitPdfBytes });
+        const loadingTask = pdfjsLib.getDocument({ data: splitPdfBytes.slice(0) });
         const pdf = await loadingTask.promise;
         const canvasList = document.getElementById('canvasList');
         canvasList.innerHTML = '';
