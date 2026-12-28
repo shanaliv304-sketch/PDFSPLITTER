@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SlipSplit — Exact PDF Slip Splitter & Printer</title>
+  <title>SlipSplit — Exact PDF Slip Splitter & Amount Editor</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -27,7 +27,7 @@
     <div class="md:col-span-5 space-y-4">
       <label id="dropZone" class="block border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-xl p-8 text-center cursor-pointer transition">
         <input type="file" id="pdfInput" accept="application/pdf" class="hidden" />
-        <div class="text-blue-600 font-semibold text-base mb-1">3-Slip PDF yahan Upload karein</div>
+        <div class="text-blue-600 font-semibold text-base mb-1">PDF yahan Upload karein</div>
         <p class="text-xs text-slate-500">Click karein ya file drag & drop karein</p>
       </label>
 
@@ -40,40 +40,57 @@
         <span id="statusBadge" class="text-xs bg-blue-100 text-blue-800 px-2.5 py-1 rounded-md font-medium">Working</span>
       </div>
 
-      <!-- Split & Cut Settings -->
+      <!-- Mode & Settings -->
       <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
-        <h2 class="text-sm font-bold text-slate-800">Split & Cut Settings</h2>
+        <h2 class="text-sm font-bold text-slate-800">Mode & Settings</h2>
 
         <!-- Mode Selection -->
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Split Mode</label>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Select Option</label>
           <div class="grid grid-cols-2 gap-2">
             <button id="modeFirstBtn" class="py-2 px-3 text-xs font-semibold rounded-lg border border-blue-600 bg-blue-50 text-blue-700 cursor-pointer">
               Only 1st Slip
             </button>
-            <button id="modeAllBtn" class="py-2 px-3 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer">
-              All 3 Slips (1-by-1)
+            <button id="modeEditBtn" class="py-2 px-3 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer">
+              Edit Amount & Full Slip
             </button>
           </div>
         </div>
 
-        <!-- Exact Cut Line Slider -->
-        <div>
-          <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1">
-            <span>Slip Height / Cut Line (Dot Line tak)</span>
-            <span id="heightVal" class="text-blue-600">31.5%</span>
+        <!-- Cut Settings (Visible in Only 1st Slip mode) -->
+        <div id="cropSettings" class="space-y-4">
+          <div>
+            <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1">
+              <span>Slip Height / Cut Line (Dot Line tak)</span>
+              <span id="heightVal" class="text-blue-600">31.5%</span>
+            </div>
+            <input type="range" id="slipHeightSlider" min="25" max="38" step="0.5" value="31.5" class="w-full accent-blue-600 cursor-pointer" />
+            <p class="text-[11px] text-slate-400 mt-1">Agar neeche kuch extra aa raha ho to % kam karein.</p>
           </div>
-          <input type="range" id="slipHeightSlider" min="25" max="38" step="0.5" value="31.5" class="w-full accent-blue-600 cursor-pointer" />
-          <p class="text-[11px] text-slate-400 mt-1">Agar neeche kuch extra aa raha ho to % kam karein.</p>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1">
+              <span>Top Margin Skip</span>
+              <span id="topVal" class="text-blue-600">0%</span>
+            </div>
+            <input type="range" id="topMarginSlider" min="0" max="8" step="0.5" value="0" class="w-full accent-blue-600 cursor-pointer" />
+          </div>
         </div>
 
-        <!-- Top Margin Slider -->
-        <div>
-          <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1">
-            <span>Top Margin Skip</span>
-            <span id="topVal" class="text-blue-600">0%</span>
+        <!-- Amount Edit Settings (Visible in Edit Amount & Full Slip mode) -->
+        <div id="amountSettings" class="hidden space-y-3 pt-1">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Old Amount (Jo PDF mein likhi hai)</label>
+            <input type="text" id="oldAmountInput" placeholder="e.g. 2,500.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
-          <input type="range" id="topMarginSlider" min="0" max="8" step="0.5" value="0" class="w-full accent-blue-600 cursor-pointer" />
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">New Amount / Net Amount</label>
+            <input type="text" id="newAmountInput" placeholder="e.g. 1,800.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+          </div>
+          <button id="applyAmountBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 rounded-lg transition cursor-pointer">
+            Amount Replace Karein
+          </button>
+          <p class="text-[11px] text-slate-400">Tip: Bilkul wahi text likhein jo PDF mein Amount / Net Amount ke samne likha hai.</p>
         </div>
       </div>
 
@@ -95,7 +112,7 @@
         </div>
 
         <!-- Preview Canvases -->
-        <div id="canvasList" class="w-full flex flex-col items-center gap-4 max-h-[500px] overflow-y-auto mb-5 p-2 bg-slate-50 rounded-lg border border-slate-200"></div>
+        <div id="canvasList" class="w-full flex flex-col items-center gap-4 max-h-[520px] overflow-y-auto mb-5 p-2 bg-slate-50 rounded-lg border border-slate-200"></div>
 
         <div class="flex gap-3 w-full">
           <button id="printBtn" class="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2.5 px-4 rounded-lg transition cursor-pointer">
@@ -113,10 +130,9 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
     let currentFileBuffer = null;
-    let currentFileName = 'slip.pdf';
     let splitPdfBytes = null;
     let splitPdfUrl = null;
-    let splitMode = 'first'; // 'first' or 'all'
+    let mode = 'first'; // 'first' or 'edit'
 
     const dropZone = document.getElementById('dropZone');
     const pdfInput = document.getElementById('pdfInput');
@@ -126,7 +142,9 @@
     const heightVal = document.getElementById('heightVal');
     const topVal = document.getElementById('topVal');
     const modeFirstBtn = document.getElementById('modeFirstBtn');
-    const modeAllBtn = document.getElementById('modeAllBtn');
+    const modeEditBtn = document.getElementById('modeEditBtn');
+    const cropSettings = document.getElementById('cropSettings');
+    const amountSettings = document.getElementById('amountSettings');
 
     // Load saved settings
     if (localStorage.getItem('slipHeightPct')) {
@@ -140,30 +158,38 @@
 
     // Mode Toggle
     modeFirstBtn.addEventListener('click', () => {
-      splitMode = 'first';
+      mode = 'first';
       modeFirstBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-blue-600 bg-blue-50 text-blue-700 cursor-pointer';
-      modeAllBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer';
-      if (currentFileBuffer) runSplit();
+      modeEditBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer';
+      cropSettings.classList.remove('hidden');
+      amountSettings.classList.add('hidden');
+      if (currentFileBuffer) processPdf();
     });
 
-    modeAllBtn.addEventListener('click', () => {
-      splitMode = 'all';
-      modeAllBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-blue-600 bg-blue-50 text-blue-700 cursor-pointer';
+    modeEditBtn.addEventListener('click', () => {
+      mode = 'edit';
+      modeEditBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-blue-600 bg-blue-50 text-blue-700 cursor-pointer';
       modeFirstBtn.className = 'py-2 px-3 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer';
-      if (currentFileBuffer) runSplit();
+      cropSettings.classList.add('hidden');
+      amountSettings.classList.remove('hidden');
+      if (currentFileBuffer) processPdf();
     });
 
     // Sliders
     slipHeightSlider.addEventListener('input', () => {
       heightVal.textContent = slipHeightSlider.value + '%';
       localStorage.setItem('slipHeightPct', slipHeightSlider.value);
-      if (currentFileBuffer) runSplit();
+      if (currentFileBuffer && mode === 'first') processPdf();
     });
 
     topMarginSlider.addEventListener('input', () => {
       topVal.textContent = topMarginSlider.value + '%';
       localStorage.setItem('topMarginPct', topMarginSlider.value);
-      if (currentFileBuffer) runSplit();
+      if (currentFileBuffer && mode === 'first') processPdf();
+    });
+
+    document.getElementById('applyAmountBtn').addEventListener('click', () => {
+      if (currentFileBuffer) processPdf();
     });
 
     // Drag & Drop
@@ -187,47 +213,91 @@
     });
 
     async function loadFile(file) {
-      currentFileName = file.name;
       currentFileBuffer = await file.arrayBuffer();
       document.getElementById('fileName').textContent = file.name;
       document.getElementById('fileInfo').classList.remove('hidden');
-      runSplit();
+      processPdf();
     }
 
-    async function runSplit() {
+    async function processPdf() {
       errorBox.classList.add('hidden');
-      document.getElementById('statusText').textContent = 'Splitting...';
+      document.getElementById('statusText').textContent = 'Processing...';
       document.getElementById('statusBadge').textContent = 'Working';
       document.getElementById('statusBadge').className = 'text-xs bg-blue-100 text-blue-800 px-2.5 py-1 rounded-md font-medium';
 
       try {
-        const { PDFDocument } = PDFLib;
-        const originalPdf = await PDFDocument.load(currentFileBuffer);
-        const newPdf = await PDFDocument.create();
+        const { PDFDocument, rgb, StandardFonts } = PDFLib;
 
-        const firstPage = originalPdf.getPage(0);
-        const { width, height } = firstPage.getSize();
-
-        const slipPct = parseFloat(slipHeightSlider.value) / 100;
-        const topPct = parseFloat(topMarginSlider.value) / 100;
-
-        const slipHeight = height * slipPct;
-        const topOffset = height * topPct;
-
-        const slipsToExtract = splitMode === 'first' ? 1 : 3;
-
-        for (let i = 0; i < slipsToExtract; i++) {
+        if (mode === 'first') {
+          // Crop Only 1st Slip
+          const originalPdf = await PDFDocument.load(currentFileBuffer);
+          const newPdf = await PDFDocument.create();
           const [copiedPage] = await newPdf.copyPages(originalPdf, [0]);
-          // PDF coordinates start from bottom-left (0,0)
-          const yBottom = height - topOffset - ((i + 1) * slipHeight);
-          const safeY = Math.max(0, yBottom);
+          const { width, height } = copiedPage.getSize();
 
-          copiedPage.setCropBox(0, safeY, width, slipHeight);
-          copiedPage.setMediaBox(0, safeY, width, slipHeight);
+          const slipPct = parseFloat(slipHeightSlider.value) / 100;
+          const topPct = parseFloat(topMarginSlider.value) / 100;
+          const slipHeight = height * slipPct;
+          const topOffset = height * topPct;
+
+          const yBottom = Math.max(0, height - topOffset - slipHeight);
+          copiedPage.setCropBox(0, yBottom, width, slipHeight);
+          copiedPage.setMediaBox(0, yBottom, width, slipHeight);
           newPdf.addPage(copiedPage);
-        }
 
-        splitPdfBytes = await newPdf.save();
+          splitPdfBytes = await newPdf.save();
+          document.getElementById('previewBadge').textContent = 'Slip #1 (Exact PDF)';
+          document.getElementById('statusText').textContent = '1st Slip ready hai';
+        } else {
+          // Edit Amount & Keep Full Slip
+          const pdfDoc = await PDFDocument.load(currentFileBuffer);
+          const oldAmt = document.getElementById('oldAmountInput').value.trim();
+          const newAmt = document.getElementById('newAmountInput').value.trim();
+
+          if (oldAmt && newAmt) {
+            const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+            const pdfJsDoc = await pdfjsLib.getDocument({ data: currentFileBuffer.slice(0) }).promise;
+            const pages = pdfDoc.getPages();
+
+            for (let p = 0; p < pages.length; p++) {
+              const pdfJsPage = await pdfJsDoc.getPage(p + 1);
+              const textContent = await pdfJsPage.getTextContent();
+              const page = pages[p];
+
+              for (const item of textContent.items) {
+                if (item.str && item.str.includes(oldAmt)) {
+                  const tx = item.transform;
+                  const x = tx[4];
+                  const y = tx[5];
+                  const fontSize = Math.hypot(tx[0], tx[1]) || 10;
+                  const boxWidth = Math.max(item.width, font.widthOfTextAtSize(newAmt, fontSize)) + 6;
+
+                  // White mask over old amount
+                  page.drawRectangle({
+                    x: x - 2,
+                    y: y - 2,
+                    width: boxWidth,
+                    height: fontSize + 4,
+                    color: rgb(1, 1, 1),
+                  });
+
+                  // Draw new amount
+                  page.drawText(newAmt, {
+                    x: x,
+                    y: y,
+                    size: fontSize,
+                    font: font,
+                    color: rgb(0, 0, 0),
+                  });
+                }
+              }
+            }
+          }
+
+          splitPdfBytes = await pdfDoc.save();
+          document.getElementById('previewBadge').textContent = 'Full Slip (Amount Updated)';
+          document.getElementById('statusText').textContent = 'Full Slip ready hai';
+        }
 
         if (splitPdfUrl) URL.revokeObjectURL(splitPdfUrl);
         const blob = new Blob([splitPdfBytes], { type: 'application/pdf' });
@@ -236,35 +306,30 @@
         // Render Preview
         const loadingTask = pdfjsLib.getDocument({ data: splitPdfBytes });
         const pdf = await loadingTask.promise;
-
         const canvasList = document.getElementById('canvasList');
         canvasList.innerHTML = '';
 
         for (let p = 1; p <= pdf.numPages; p++) {
           const page = await pdf.getPage(p);
           const viewport = page.getViewport({ scale: 1.3 });
-
           const canvas = document.createElement('canvas');
           canvas.className = 'border border-slate-300 rounded shadow-sm max-w-full h-auto bg-white';
           canvas.height = viewport.height;
           canvas.width = viewport.width;
-
           await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
           canvasList.appendChild(canvas);
         }
 
         document.getElementById('emptyState').classList.add('hidden');
         document.getElementById('previewContainer').classList.remove('hidden');
-        document.getElementById('previewBadge').textContent = splitMode === 'first' ? 'Slip #1 (Exact PDF)' : 'All 3 Slips (Separate Pages)';
         document.getElementById('pageCountBadge').textContent = `${pdf.numPages} Page(s)`;
-        document.getElementById('statusText').textContent = splitMode === 'first' ? '1st Slip ready hai' : 'Teeno Slips ready hain';
         document.getElementById('statusBadge').textContent = 'Ready';
         document.getElementById('statusBadge').className = 'text-xs bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-md font-medium';
       } catch (err) {
         console.error(err);
         errorBox.textContent = 'Error: ' + err.message;
         errorBox.classList.remove('hidden');
-        document.getElementById('statusText').textContent = 'Split failed';
+        document.getElementById('statusText').textContent = 'Failed';
         document.getElementById('statusBadge').textContent = 'Error';
         document.getElementById('statusBadge').className = 'text-xs bg-red-100 text-red-800 px-2.5 py-1 rounded-md font-medium';
       }
@@ -286,7 +351,7 @@
       if (!splitPdfUrl) return;
       const a = document.createElement('a');
       a.href = splitPdfUrl;
-      a.download = splitMode === 'first' ? 'slip-1.pdf' : 'all-3-slips.pdf';
+      a.download = mode === 'first' ? 'slip-1.pdf' : 'full-slip-updated.pdf';
       a.click();
     });
   </script>
