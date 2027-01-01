@@ -383,7 +383,7 @@
       });
     }
 
-    // Engine 2: 300+ DPI High-Precision OCR Fallback (Locked to Price Information Column & VFS-Protected)
+    // Engine 2: 300+ DPI High-Precision OCR Fallback (Locked to Price Information Column & UAN/VFS-Protected)
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
       const scale = 4.0;
       const viewport = pdfJsPage.getViewport({ scale });
@@ -422,7 +422,7 @@
           return Math.abs(cy - labelCenterY) <= labelH * 0.9 && Math.abs(cand.bbox.x0 - w.bbox.x0) < viewport.width * 0.30;
         });
         const rowText = rowWords.map(rw => rw.text).join(' ');
-        if (/vfs|percentage|%/i.test(rowText)) continue;
+        if (/vfs|percentage|%|uan|mulphilog|package/i.test(rowText)) continue;
 
         const isNet = isNetWord || /net|\(rs|rs\./i.test(rowText);
 
@@ -458,16 +458,17 @@
         }
       }
 
-      // Pass 2: Per-Section Positional Fallback (3rd row below Amount, strictly excluding VFS/Percentage rows)
+      // Pass 2: Per-Section Positional Fallback (3rd row below Amount, strictly within 0.085*height & excluding UAN/VFS)
       if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
           const amtY = amtBox.y0;
-          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.14);
+          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.09);
           if (alreadyReplacedHere) continue;
 
+          // 2a. Try finding Net Amount label below Amount
           const netLabelWord = allWords.find(cand =>
             cand.bbox.y0 > amtY + 25 &&
-            cand.bbox.y0 < amtY + viewport.height * 0.13 &&
+            cand.bbox.y0 < amtY + viewport.height * 0.085 &&
             /net|\(rs|rs\.\)/i.test(cand.text)
           );
 
@@ -484,6 +485,30 @@
             continue;
           }
 
+          // 2b. Try finding PST (@16%) label, then Net Amount is 1 row below it
+          const pstLabelWord = allWords.find(cand =>
+            cand.bbox.y0 > amtY + 15 &&
+            cand.bbox.y0 < amtY + viewport.height * 0.065 &&
+            /pst|16%/i.test(cand.text)
+          );
+
+          if (pstLabelWord) {
+            const rowStep = (pstLabelWord.bbox.y0 - amtY) * 0.55;
+            const estY0 = pstLabelWord.bbox.y0 + rowStep;
+            const estY1 = estY0 + (amtBox.y1 - amtBox.y0);
+            const syntheticBox = {
+              x0: amtBox.x0,
+              y0: estY0,
+              x1: amtBox.x1 + 20,
+              y1: estY1,
+            };
+            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+            replacedNetYs.push(estY0);
+            netAmtCount++;
+            continue;
+          }
+
+          // 2c. Number-row fallback (strictly excluding UAN/VFS/Percentage)
           const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
           const rawColNumbers = allWords
             .filter(cand => {
@@ -493,12 +518,12 @@
                 .filter(rw => Math.abs(((rw.bbox.y0 + rw.bbox.y1) / 2) - cy) <= 15)
                 .map(rw => rw.text)
                 .join(' ');
-              if (/vfs|percentage|%/i.test(rowTxt)) return false;
+              if (/vfs|percentage|%|uan|mulphilog|package/i.test(rowTxt)) return false;
 
               return /\d/.test(cand.text) &&
                      Math.abs(cx - amtCenterX) < viewport.width * 0.10 &&
                      cand.bbox.y0 > amtY + 15 &&
-                     cand.bbox.y0 < amtY + viewport.height * 0.13;
+                     cand.bbox.y0 < amtY + viewport.height * 0.085;
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
