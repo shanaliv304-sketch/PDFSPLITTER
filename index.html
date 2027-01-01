@@ -383,9 +383,9 @@
       });
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback (Locked to Price Information Column & VFS-Protected)
+    // Engine 2: 300+ DPI High-Precision OCR Fallback (Locked to Price Information Column & VFS-Protected)
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
-      const scale = 3.0;
+      const scale = 4.0;
       const viewport = pdfJsPage.getViewport({ scale });
       const offCanvas = document.createElement('canvas');
       offCanvas.width = viewport.width;
@@ -399,8 +399,8 @@
       const pdfW = cropBox.width;
       const pdfH = cropBox.height;
 
-      // Only look in the Price Information column (right side: x > 65% of page width)
-      const allWords = (data.words || []).filter(w => w.bbox.x0 > viewport.width * 0.65);
+      // Only look in the Price Information column (right side: x > 60% of page width)
+      const allWords = (data.words || []).filter(w => w.bbox.x0 > viewport.width * 0.60);
 
       let amtCount = 0;
       let netAmtCount = 0;
@@ -415,14 +415,14 @@
         if (!isAmtWord && !isNetWord) continue;
 
         const labelCenterY = (w.bbox.y0 + w.bbox.y1) / 2;
-        const labelH = Math.max(w.bbox.y1 - w.bbox.y0, 12);
+        const labelH = Math.max(w.bbox.y1 - w.bbox.y0, 14);
 
         const rowWords = allWords.filter(cand => {
           const cy = (cand.bbox.y0 + cand.bbox.y1) / 2;
-          return Math.abs(cy - labelCenterY) <= labelH * 0.9 && Math.abs(cand.bbox.x0 - w.bbox.x0) < viewport.width * 0.25;
+          return Math.abs(cy - labelCenterY) <= labelH * 0.9 && Math.abs(cand.bbox.x0 - w.bbox.x0) < viewport.width * 0.30;
         });
         const rowText = rowWords.map(rw => rw.text).join(' ');
-        if (/vfs|percentage/i.test(rowText)) continue;
+        if (/vfs|percentage|%/i.test(rowText)) continue;
 
         const isNet = isNetWord || /net|\(rs|rs\./i.test(rowText);
 
@@ -449,7 +449,7 @@
             amtCount++;
           }
         } else if (isNet && newNetAmount) {
-          const alreadyDone = replacedNetYs.some(ny => Math.abs(ny - valWord.bbox.y0) < 15);
+          const alreadyDone = replacedNetYs.some(ny => Math.abs(ny - valWord.bbox.y0) < 20);
           if (!alreadyDone) {
             drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
             replacedNetYs.push(valWord.bbox.y0);
@@ -458,14 +458,13 @@
         }
       }
 
-      // Pass 2: Per-Section Positional Fallback for any missed Net Amount (strictly excluding VFS/Percentage rows)
+      // Pass 2: Per-Section Positional Fallback (3rd row below Amount, strictly excluding VFS/Percentage rows)
       if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
           const amtY = amtBox.y0;
           const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.14);
           if (alreadyReplacedHere) continue;
 
-          // Check if Net Amount label exists below Amount, use its exact Y if found
           const netLabelWord = allWords.find(cand =>
             cand.bbox.y0 > amtY + 25 &&
             cand.bbox.y0 < amtY + viewport.height * 0.13 &&
@@ -476,7 +475,7 @@
             const syntheticBox = {
               x0: amtBox.x0,
               y0: netLabelWord.bbox.y0,
-              x1: amtBox.x1 + 15,
+              x1: amtBox.x1 + 20,
               y1: netLabelWord.bbox.y1,
             };
             drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
@@ -491,7 +490,7 @@
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
               const cy = (cand.bbox.y0 + cand.bbox.y1) / 2;
               const rowTxt = allWords
-                .filter(rw => Math.abs(((rw.bbox.y0 + rw.bbox.y1) / 2) - cy) <= 12)
+                .filter(rw => Math.abs(((rw.bbox.y0 + rw.bbox.y1) / 2) - cy) <= 15)
                 .map(rw => rw.text)
                 .join(' ');
               if (/vfs|percentage|%/i.test(rowTxt)) return false;
@@ -506,7 +505,7 @@
           const rowGroups = [];
           for (const num of rawColNumbers) {
             const last = rowGroups[rowGroups.length - 1];
-            if (last && Math.abs(last.bbox.y0 - num.bbox.y0) < 12) {
+            if (last && Math.abs(last.bbox.y0 - num.bbox.y0) < 15) {
               last.bbox = {
                 x0: Math.min(last.bbox.x0, num.bbox.x0),
                 y0: Math.min(last.bbox.y0, num.bbox.y0),
@@ -521,7 +520,7 @@
           let targetBox = null;
           if (rowGroups.length >= 2) {
             targetBox = rowGroups[1].bbox;
-          } else if (rowGroups.length === 1 && (rowGroups[0].bbox.y0 - amtY) > 35) {
+          } else if (rowGroups.length === 1 && (rowGroups[0].bbox.y0 - amtY) > 45) {
             targetBox = rowGroups[0].bbox;
           }
 
@@ -631,7 +630,7 @@
               let pageNet = newNetAmount ? replaceViaTextLayer(textContent.items, page, true, newNetAmount, fontRegular, fontBold, rgb) : 0;
 
               if ((newAmount && pageAmt < 2) || (newNetAmount && pageNet < 2)) {
-                document.getElementById('statusText').textContent = 'Scanning at 300 DPI...';
+                document.getElementById('statusText').textContent = 'Scanning at 300+ DPI...';
                 const ocrRes = await replaceViaOCR(
                   pdfJsPage,
                   page,
