@@ -106,11 +106,11 @@
         <div id="amountSettings" class="hidden space-y-3 pt-1">
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Amount :</label>
-            <input type="text" id="amountInput" placeholder="e.g. 452" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <input type="text" id="amountInput" placeholder="e.g. 525.12" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Net Amount (Rs.):</label>
-            <input type="text" id="netAmountInput" placeholder="e.g. 500" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
+            <input type="text" id="netAmountInput" placeholder="e.g. 600" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button id="applyAmountBtn" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 px-2 rounded-lg transition cursor-pointer">
@@ -383,7 +383,7 @@
       });
     }
 
-    // Engine 2: 300 DPI High-Precision OCR Fallback (Locked to Price Information Column)
+    // Engine 2: 300 DPI High-Precision OCR Fallback (Locked to Price Information Column & VFS-Protected)
     async function replaceViaOCR(pdfJsPage, page, newAmount, newNetAmount, fontRegular, rgb) {
       const scale = 3.0;
       const viewport = pdfJsPage.getViewport({ scale });
@@ -422,6 +422,8 @@
           return Math.abs(cy - labelCenterY) <= labelH * 0.9 && Math.abs(cand.bbox.x0 - w.bbox.x0) < viewport.width * 0.25;
         });
         const rowText = rowWords.map(rw => rw.text).join(' ');
+        if (/vfs|percentage/i.test(rowText)) continue;
+
         const isNet = isNetWord || /net|\(rs|rs\./i.test(rowText);
 
         let valWord = null;
@@ -456,21 +458,48 @@
         }
       }
 
-      // Pass 2: Per-Section Positional Fallback for any missed Net Amount (3 rows below Amount)
+      // Pass 2: Per-Section Positional Fallback for any missed Net Amount (strictly excluding VFS/Percentage rows)
       if (newNetAmount && amountValueBboxes.length > 0) {
         for (const amtBox of amountValueBboxes) {
           const amtY = amtBox.y0;
-          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.16);
+          const alreadyReplacedHere = replacedNetYs.some(ny => ny > amtY + 10 && ny < amtY + viewport.height * 0.14);
           if (alreadyReplacedHere) continue;
+
+          // Check if Net Amount label exists below Amount, use its exact Y if found
+          const netLabelWord = allWords.find(cand =>
+            cand.bbox.y0 > amtY + 25 &&
+            cand.bbox.y0 < amtY + viewport.height * 0.13 &&
+            /net|\(rs|rs\.\)/i.test(cand.text)
+          );
+
+          if (netLabelWord) {
+            const syntheticBox = {
+              x0: amtBox.x0,
+              y0: netLabelWord.bbox.y0,
+              x1: amtBox.x1 + 15,
+              y1: netLabelWord.bbox.y1,
+            };
+            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
+            replacedNetYs.push(netLabelWord.bbox.y0);
+            netAmtCount++;
+            continue;
+          }
 
           const amtCenterX = (amtBox.x0 + amtBox.x1) / 2;
           const rawColNumbers = allWords
             .filter(cand => {
               const cx = (cand.bbox.x0 + cand.bbox.x1) / 2;
+              const cy = (cand.bbox.y0 + cand.bbox.y1) / 2;
+              const rowTxt = allWords
+                .filter(rw => Math.abs(((rw.bbox.y0 + rw.bbox.y1) / 2) - cy) <= 12)
+                .map(rw => rw.text)
+                .join(' ');
+              if (/vfs|percentage|%/i.test(rowTxt)) return false;
+
               return /\d/.test(cand.text) &&
                      Math.abs(cx - amtCenterX) < viewport.width * 0.10 &&
                      cand.bbox.y0 > amtY + 15 &&
-                     cand.bbox.y0 < amtY + viewport.height * 0.16;
+                     cand.bbox.y0 < amtY + viewport.height * 0.13;
             })
             .sort((a, b) => a.bbox.y0 - b.bbox.y0);
 
