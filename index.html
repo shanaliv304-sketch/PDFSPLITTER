@@ -291,8 +291,6 @@
     function replaceViaTextLayer(items, page, isNetAmount, newValue, fontRegular, fontBold, rgb) {
       if (!newValue || !items || items.length === 0) return 0;
 
-      const yOffset = -2.0;
-
       const lines = [];
       for (const item of items) {
         if (!item.str || !item.str.trim()) continue;
@@ -331,10 +329,10 @@
             const font = isBold ? fontBold : fontRegular;
             const prefixWidth = font.widthOfTextAtSize(prefix, fontSize);
             const valX = it.transform[4] + prefixWidth;
-            const boxWidth = Math.max(it.width - prefixWidth, font.widthOfTextAtSize(newValue, fontSize), 55);
+            const boxWidth = Math.max(it.width - prefixWidth, font.widthOfTextAtSize(newValue, fontSize), 65);
 
-            page.drawRectangle({ x: valX - 0.5, y: it.transform[5] - 0.5, width: boxWidth, height: fontSize, color: rgb(1, 1, 1) });
-            page.drawText(newValue, { x: valX, y: it.transform[5] + yOffset, size: fontSize, font, color: rgb(0, 0, 0) });
+            page.drawRectangle({ x: valX - 1, y: it.transform[5] - 1, width: boxWidth, height: fontSize + 1.5, color: rgb(1, 1, 1) });
+            page.drawText(newValue, { x: valX, y: it.transform[5], size: fontSize, font, color: rgb(0, 0, 0) });
             count++;
             targetItem = 'handled';
             break;
@@ -350,36 +348,35 @@
           const fontSize = Math.hypot(tx[0], tx[1]) || 8.5;
           const isBold = (targetItem.fontName || '').toLowerCase().includes('bold');
           const font = isBold ? fontBold : fontRegular;
-          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize), 55);
+          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize), 65);
 
-          page.drawRectangle({ x: tx[4] - 0.5, y: tx[5] - 0.5, width: boxWidth, height: fontSize, color: rgb(1, 1, 1) });
-          page.drawText(newValue, { x: tx[4], y: tx[5] + yOffset, size: fontSize, font, color: rgb(0, 0, 0) });
+          page.drawRectangle({ x: tx[4] - 1, y: tx[5] - 1, width: boxWidth, height: fontSize + 1.5, color: rgb(1, 1, 1) });
+          page.drawText(newValue, { x: tx[4], y: tx[5], size: fontSize, font, color: rgb(0, 0, 0) });
           count++;
         }
       }
       return count;
     }
 
-    // Border-safe replacement at OCR bbox (wide white mask so trailing .00 or dots are 100% covered)
-    function drawOcrReplacement(bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newVal, fontRegular, rgb, textYOffset = -2.0) {
+    // Clean full-price replacement at OCR bbox
+    function drawOcrReplacement(bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newVal, fontRegular, rgb) {
       const pdfX = pdfX0 + (bbox.x0 / viewport.width) * pdfW;
       const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
       const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
-      const fontSize = Math.min(Math.max(boxH * 0.88, 7.5), 9.2);
-      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW + 12, fontRegular.widthOfTextAtSize(newVal, fontSize) + 12, 55);
+      const fontSize = Math.min(Math.max(boxH * 0.88, 7.5), 9.0);
+      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW + 15, fontRegular.widthOfTextAtSize(newVal, fontSize) + 15, 65);
 
-      // White mask stays strictly inside the cell (never touches top or bottom border)
       page.drawRectangle({
-        x: pdfX - 0.5,
-        y: pdfYBottom + 0.8,
+        x: pdfX - 1,
+        y: pdfYBottom - 0.3,
         width: boxW,
-        height: Math.max(boxH - 1.8, fontSize - 0.5),
+        height: Math.max(boxH + 0.6, fontSize + 0.8),
         color: rgb(1, 1, 1),
       });
 
       page.drawText(newVal, {
         x: pdfX,
-        y: pdfYBottom + 1.0 + textYOffset,
+        y: pdfYBottom + 0.5,
         size: fontSize,
         font: fontRegular,
         color: rgb(0, 0, 0),
@@ -447,13 +444,13 @@
         if (!isNet) {
           amountValueBboxes.push(valWord.bbox);
           if (newAmount) {
-            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newAmount, fontRegular, rgb, -2.0);
+            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newAmount, fontRegular, rgb);
             amtCount++;
           }
         } else if (isNet && newNetAmount) {
           const alreadyDone = replacedNetYs.some(ny => Math.abs(ny - valWord.bbox.y0) < 20);
           if (!alreadyDone) {
-            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
+            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
             replacedNetYs.push(valWord.bbox.y0);
             netAmtCount++;
           }
@@ -482,7 +479,7 @@
               x1: amtBox.x1 + 16,
               y1: netLabelWord.bbox.y0 + amtH,
             };
-            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
+            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
             replacedNetYs.push(netLabelWord.bbox.y0);
             netAmtCount++;
             continue;
@@ -504,7 +501,7 @@
               x1: amtBox.x1 + 16,
               y1: estY0 + amtH,
             };
-            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
+            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
             replacedNetYs.push(estY0);
             netAmtCount++;
             continue;
@@ -552,7 +549,7 @@
           }
 
           if (targetBox) {
-            drawOcrReplacement(targetBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
+            drawOcrReplacement(targetBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb);
             replacedNetYs.push(targetBox.y0);
             netAmtCount++;
           }
