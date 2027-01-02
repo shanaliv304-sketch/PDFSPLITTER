@@ -331,7 +331,7 @@
             const font = isBold ? fontBold : fontRegular;
             const prefixWidth = font.widthOfTextAtSize(prefix, fontSize);
             const valX = it.transform[4] + prefixWidth;
-            const boxWidth = Math.max(it.width - prefixWidth, font.widthOfTextAtSize(newValue, fontSize)) + 6;
+            const boxWidth = Math.max(it.width - prefixWidth, font.widthOfTextAtSize(newValue, fontSize), 55);
 
             page.drawRectangle({ x: valX - 0.5, y: it.transform[5] - 0.5, width: boxWidth, height: fontSize, color: rgb(1, 1, 1) });
             page.drawText(newValue, { x: valX, y: it.transform[5] + yOffset, size: fontSize, font, color: rgb(0, 0, 0) });
@@ -350,7 +350,7 @@
           const fontSize = Math.hypot(tx[0], tx[1]) || 8.5;
           const isBold = (targetItem.fontName || '').toLowerCase().includes('bold');
           const font = isBold ? fontBold : fontRegular;
-          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize)) + 6;
+          const boxWidth = Math.max(targetItem.width, font.widthOfTextAtSize(newValue, fontSize), 55);
 
           page.drawRectangle({ x: tx[4] - 0.5, y: tx[5] - 0.5, width: boxWidth, height: fontSize, color: rgb(1, 1, 1) });
           page.drawText(newValue, { x: tx[4], y: tx[5] + yOffset, size: fontSize, font, color: rgb(0, 0, 0) });
@@ -360,13 +360,13 @@
       return count;
     }
 
-    // Border-safe replacement at OCR bbox (decoupled white mask from text offset so borders are never clipped)
+    // Border-safe replacement at OCR bbox (wide white mask so trailing .00 or dots are 100% covered)
     function drawOcrReplacement(bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newVal, fontRegular, rgb, textYOffset = -2.0) {
       const pdfX = pdfX0 + (bbox.x0 / viewport.width) * pdfW;
       const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
       const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
       const fontSize = Math.min(Math.max(boxH * 0.88, 7.5), 9.2);
-      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW, fontRegular.widthOfTextAtSize(newVal, fontSize)) + 6;
+      const boxW = Math.max(((bbox.x1 - bbox.x0) / viewport.width) * pdfW + 12, fontRegular.widthOfTextAtSize(newVal, fontSize) + 12, 55);
 
       // White mask stays strictly inside the cell (never touches top or bottom border)
       page.drawRectangle({
