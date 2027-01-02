@@ -291,7 +291,7 @@
     function replaceViaTextLayer(items, page, isNetAmount, newValue, fontRegular, fontBold, rgb) {
       if (!newValue || !items || items.length === 0) return 0;
 
-      const yOffset = isNetAmount ? -0.5 : -1.2;
+      const yOffset = -2.0;
 
       const lines = [];
       for (const item of items) {
@@ -361,7 +361,7 @@
     }
 
     // Border-safe replacement at OCR bbox (decoupled white mask from text offset so borders are never clipped)
-    function drawOcrReplacement(bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newVal, fontRegular, rgb, textYOffset = 0) {
+    function drawOcrReplacement(bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newVal, fontRegular, rgb, textYOffset = -2.0) {
       const pdfX = pdfX0 + (bbox.x0 / viewport.width) * pdfW;
       const pdfYBottom = pdfY0 + pdfH - ((bbox.y1 / viewport.height) * pdfH);
       const boxH = ((bbox.y1 - bbox.y0) / viewport.height) * pdfH;
@@ -447,13 +447,13 @@
         if (!isNet) {
           amountValueBboxes.push(valWord.bbox);
           if (newAmount) {
-            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newAmount, fontRegular, rgb, -1.2);
+            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newAmount, fontRegular, rgb, -2.0);
             amtCount++;
           }
         } else if (isNet && newNetAmount) {
           const alreadyDone = replacedNetYs.some(ny => Math.abs(ny - valWord.bbox.y0) < 20);
           if (!alreadyDone) {
-            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -0.8);
+            drawOcrReplacement(valWord.bbox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
             replacedNetYs.push(valWord.bbox.y0);
             netAmtCount++;
           }
@@ -482,7 +482,7 @@
               x1: amtBox.x1 + 16,
               y1: netLabelWord.bbox.y0 + amtH,
             };
-            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -0.8);
+            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
             replacedNetYs.push(netLabelWord.bbox.y0);
             netAmtCount++;
             continue;
@@ -504,7 +504,7 @@
               x1: amtBox.x1 + 16,
               y1: estY0 + amtH,
             };
-            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -0.8);
+            drawOcrReplacement(syntheticBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
             replacedNetYs.push(estY0);
             netAmtCount++;
             continue;
@@ -552,7 +552,7 @@
           }
 
           if (targetBox) {
-            drawOcrReplacement(targetBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -0.8);
+            drawOcrReplacement(targetBox, viewport, pdfX0, pdfY0, pdfW, pdfH, page, newNetAmount, fontRegular, rgb, -2.0);
             replacedNetYs.push(targetBox.y0);
             netAmtCount++;
           }
